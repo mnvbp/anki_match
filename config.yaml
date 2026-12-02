@@ -1,0 +1,51 @@
+run_name: msk1
+data_dir: data
+
+inhouse_apkg: "Anki Krewe T1 Decks__T1.02 MSK1.apkg"
+anking_apkg: "AnKing Step Deck.apkg"
+
+embed:
+  model: "pritamdeka/BioBERT-mnli-snli-scinli-scitail-mednli-stsb"
+  max_seq_length: 256
+  batch_size: 64
+  min_chars: 15
+  inhouse_fields: null               # null = all non-empty fields
+  anking_fields: ["Text", "Extra"]   # switch to ["Text"] if Extra causes false positives
+
+match:
+  anking_tags_any: ["musculoskeletal"]   # [] = no filter
+  inhouse_tags_any: []                   # [] = no filter
+  max_yield: null                        # e.g. 2 keeps yield 1-2; null = no filter
+  include_no_yield: false
+  yield_regex: 'yield\D*(\d)'
+
+  top_k: 5
+  keyword_weight: 0.0                    # 0.0 = embeddings only (explore.py), 0.3 = TF-IDF blend
+  thresh_covered: 0.70
+  thresh_partial: 0.60
+  min_overlap: 0.50
+
+  band_low: 0.70                         # score band to print a sample from
+  band_high: 0.80
+  band_sample: 15
+  review_min_score: 0.65                 # export pairs >= this to review_pairs.csv
+
+  tag_prefix: "#AK_Step1"
+  tag_depth: 3
+
+rerank:
+  enabled: true
+  model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
+  batch_size: 64
+  max_length: 256
+  min_stage1_score: 0.45                 # skip obvious non-matches before cross-encoder
+  thresh_covered: 0.70
+  thresh_partial: 0.35
+  min_overlap: 0.0                       # optional lexical guard on reranked matches
+  label_sample_size: 100
+
+tune:
+  labeled_csv: null                      # null = data/runs/<run_name>/review_pairs_labeled.csv
+  score_col: null                        # null = auto ("rerank_score" if present, else "score")
+  positive_labels: ["same"]              # use ["same", "partial"] for high-recall unsuspending
+  min_precision: 0.90

@@ -1,0 +1,6 @@
+pyyaml
+pandas
+numpy
+scikit-learn
+sentence-transformers
+zstandard
