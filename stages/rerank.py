@@ -1,0 +1,95 @@
+"""Stage 3: rerank Top-K candidates with a cross-encoder and rebuild coverage."""
+
+import numpy as np
+import pandas as pd
+
+from stages.match import write_tag_summary
+
+
+def sigmoid(x):
+    return 1.0 / (1.0 + np.exp(-np.clip(x, -20, 20)))
+
+
+def run(cfg, run_dir):
+    rc = cfg["rerank"]
+    mc = cfg["match"]
+
+    if not rc["enabled"]:
+        print("Reranking disabled in config. Skipping.")
+        return
+
+    long = pd.read_csv(run_dir / "matches_long.csv")
+    candidates = long[long["score"] >= rc["min_stage1_score"]].copy()
+    print(f"Reranking {len(candidates)}/{len(long)} pairs (score >= {rc['min_stage1_score']})...")
+    if candidates.empty:
+        raise RuntimeError(f"No pairs met min_stage1_score={rc['min_stage1_score']}.")
+
+    print(f"Loading cross-encoder {rc['model']}...")
+    from sentence_transformers import CrossEncoder
+    model = CrossEncoder(rc["model"], max_length=rc["max_length"])
+
+    pairs = list(zip(candidates["anking"].fillna(""), candidates["inhouse"].fillna("")))
+    logits = model.predict(
+        pairs,
+        batch_size=rc["batch_size"],
+        show_progress_bar=True,
+        convert_to_numpy=True,
+    )
+    candidates["rerank_score"] = sigmoid(logits).astype(np.float32)
+
+    candidates = candidates.sort_values(
+        ["anking_note_id", "rerank_score"], ascending=[True, False]
+    ).reset_index(drop=True)
+    candidates["rerank_rank"] = candidates.groupby("anking_note_id").cumcount() + 1
+    candidates.to_csv(run_dir / "reranked_long.csv", index=False)
+
+    # Merge best reranked candidate back onto all Stage 1 notes.
+    top_rr = candidates[candidates["rerank_rank"] == 1].drop(columns=["rerank_rank"])
+    stage1_best = long[long["rank"] == 1].drop(columns=["rank"])
+
+    swap_cols = ["inhouse_note_id", "inhouse", "inhouse_tags", "term_overlap", "score"]
+    best = stage1_best.merge(
+        top_rr[["anking_note_id", *swap_cols, "rerank_score"]],
+        on="anking_note_id",
+        how="left",
+        suffixes=("_s1", ""),
+    )
+    for col in swap_cols:
+        best[col] = best[col].fillna(best[f"{col}_s1"])
+        best = best.drop(columns=[f"{col}_s1"])
+    best["inhouse_note_id"] = best["inhouse_note_id"].astype(int)
+    best["rerank_score"] = best["rerank_score"].fillna(0.0)
+
+    best["bucket"] = np.where(
+        (best["rerank_score"] >= rc["thresh_covered"]) & (best["term_overlap"] >= rc["min_overlap"]),
+        "covered",
+        np.where(best["rerank_score"] >= rc["thresh_partial"], "partial", "none"),
+    )
+    best = best.sort_values("rerank_score", ascending=False).reset_index(drop=True)
+    best.to_csv(run_dir / "coverage_reranked.csv", index=False)
+
+    gaps = best[best["bucket"] == "none"].sort_values(
+        ["yield", "rerank_score"], na_position="last"
+    )
+    gaps.to_csv(run_dir / "gaps_reranked.csv", index=False)
+
+    print("\nCoverage after reranking:")
+    print(best["bucket"].value_counts().to_string())
+    scored = best[best["rerank_score"] > 0]
+    print(f"Rerank percentiles (non-zero): {scored['rerank_score'].quantile([.1, .25, .5, .75, .9]).round(3).to_dict()}")
+
+    # Stratified sample across non-zero rerank scores for hand-labeling.
+    if len(scored):
+        bins = pd.qcut(scored["rerank_score"], q=10, duplicates="drop")
+        per_bin = max(1, rc["label_sample_size"] // bins.nunique())
+        sample = (
+            scored.groupby(bins, observed=True, group_keys=False)
+            .apply(lambda g: g.sample(min(len(g), per_bin), random_state=0))
+            .sort_values("rerank_score")
+        )
+        sample[["score", "rerank_score", "term_overlap", "anking", "inhouse"]].assign(
+            label=""  # fill in: same / partial / different
+        ).to_csv(run_dir / "review_pairs_reranked.csv", index=False)
+        print(f"Exported {len(sample)} pairs to review_pairs_reranked.csv")
+
+    write_tag_summary(best, run_dir / "tag_summary_reranked.csv", mc["tag_prefix"], mc["tag_depth"])
