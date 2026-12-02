@@ -1,0 +1,6 @@
+*.csv
+*.npy
+*.apkg
+anki_out/
+anki-env/
+__pycache__/
