@@ -1,7 +1,7 @@
 run_name: allhighyield
 data_dir: data
 
-inhouse_apkg: "anki/Anki Krewe T1 Decks.apkg"
+inhouse_apkg: "Anki Krewe T1 Decks.apkg"
 anking_apkg: "AnKing Step Deck.apkg"
 
 embed:
@@ -13,7 +13,7 @@ embed:
   anking_fields: ["Text", "Extra"]   # switch to ["Text"] if Extra causes false positives
 
 match:
-  anking_tags_any: ["tag:#AK\_Step1\_v12::#Low/HighYield::1-HighYield"]   # [] = no filter
+  anking_tags_any: ["#AK_Step1_v12::#Low/HighYield::1-HighYield"]   # [] = no filter
   inhouse_tags_any: []                   # [] = no filter
   max_yield: null                        # e.g. 2 keeps yield 1-2; null = no filter
   include_no_yield: false
