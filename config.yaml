@@ -1,7 +1,7 @@
-run_name: msk1
+run_name: allhighyield
 data_dir: data
 
-inhouse_apkg: "Anki Krewe T1 Decks__T1.02 MSK1.apkg"
+inhouse_apkg: "anki/Anki Krewe T1 Decks.apkg"
 anking_apkg: "AnKing Step Deck.apkg"
 
 embed:
@@ -13,7 +13,7 @@ embed:
   anking_fields: ["Text", "Extra"]   # switch to ["Text"] if Extra causes false positives
 
 match:
-  anking_tags_any: ["musculoskeletal"]   # [] = no filter
+  anking_tags_any: ["tag:#AK\_Step1\_v12::#Low/HighYield::1-HighYield"]   # [] = no filter
   inhouse_tags_any: []                   # [] = no filter
   max_yield: null                        # e.g. 2 keeps yield 1-2; null = no filter
   include_no_yield: false
@@ -39,13 +39,14 @@ rerank:
   batch_size: 64
   max_length: 256
   min_stage1_score: 0.45                 # skip obvious non-matches before cross-encoder
-  thresh_covered: 0.70
-  thresh_partial: 0.35
-  min_overlap: 0.0                       # optional lexical guard on reranked matches
+  thresh_covered: 0.25                   # down from 0.70 (100% precision, 75% recall on sample)
+  thresh_partial: 0.15                   # optional middle tier for quick browsing
+  min_overlap: 0.10                      # filters out the 0.50 false positive
   label_sample_size: 100
 
 tune:
-  labeled_csv: null                      # null = data/runs/<run_name>/review_pairs_labeled.csv
+  labeled_csv: "/Users/manavparikh/Workspaces/mbp-workspace/anki/data/runs/msk1/review_pairs_reranked_labeled.csv"                      # null = data/runs/<run_name>/review_pairs_labeled.csv
   score_col: null                        # null = auto ("rerank_score" if present, else "score")
   positive_labels: ["same"]              # use ["same", "partial"] for high-recall unsuspending
   min_precision: 0.90
+

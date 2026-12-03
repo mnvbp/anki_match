@@ -13,6 +13,13 @@ import pandas as pd
 
 CLOZE = re.compile(r"\{\{c\d+::(.*?)(?:::.*?)?\}\}", re.DOTALL)
 
+ARTIFACT_PATTERNS = [
+    re.compile(r"(?i)\bphoto\s+credit:.*$"),
+    re.compile(r'(?i)"?\bimage(?:\(s\))?\s+licensed\s+by\b.*$'),
+    re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b"),
+    re.compile(r"(?i)\b\d+\s+images?\.?"),
+    re.compile(r"\s+y\s*$"),
+]
 
 def _extract_db(apkg_path, tmpdir):
     """Pull the SQLite collection out of an .apkg, handling old and new formats."""
@@ -85,6 +92,8 @@ def clean(text):
     text = re.sub(r"<[^>]+>", " ", text)
     text = html.unescape(text)
     text = re.sub(r"\[sound:[^\]]*\]", " ", text)
+    for pat in ARTIFACT_PATTERNS:
+        text = pat.sub(" ", text)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"(\. ){2,}", ". ", text)
     return text.strip(" .")
@@ -94,8 +103,9 @@ def prepare(df, min_chars):
     df = df.copy()
     df["text"] = df["raw"].map(clean)
     before = len(df)
-    df = df[df["text"].str.len() >= min_chars].reset_index(drop=True)
-    print(f"  kept {len(df)}/{before} after dropping near-empty notes")
+    is_meta = df["text"].str.lower().str.startswith("acknowledgement of images")
+    df = df[(df["text"].str.len() >= min_chars) & ~is_meta].reset_index(drop=True)
+    print(f"  kept {len(df)}/{before} after dropping near-empty/metadata notes")
     return df.drop(columns=["raw"])
 
 
