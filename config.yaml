@@ -1,16 +1,16 @@
-run_name: allhighyield
+run_name: yield1
 data_dir: data
 
-inhouse_apkg: "Anki Krewe T1 Decks.apkg"
-anking_apkg: "AnKing Step Deck.apkg"
+inhouse_apkg: "data/decks/Anki Krewe T1 Decks.apkg"
+anking_apkg: "data/decks/AnKing Step Deck.apkg"
 
 embed:
-  model: "pritamdeka/BioBERT-mnli-snli-scinli-scitail-mednli-stsb"
-  max_seq_length: 256
-  batch_size: 64
+  model: "Qwen/Qwen3-Embedding-4B"
+  max_seq_length: 512                    # bumped from 256 so Extra fields aren't truncated
+  batch_size: 32                         # lowered from 64 for 4B model on 32 GB unified memory
   min_chars: 15
-  inhouse_fields: null               # null = all non-empty fields
-  anking_fields: ["Text", "Extra"]   # switch to ["Text"] if Extra causes false positives
+  inhouse_fields: ["Text", "Front", "Back", "Header", "Footer"]
+  anking_fields: ["Text"] #, "Extra"]       # switch to ["Text"] if Extra causes false positives
 
 match:
   anking_tags_any: ["#AK_Step1_v12::#Low/HighYield::1-HighYield"]   # [] = no filter
@@ -21,7 +21,7 @@ match:
 
   top_k: 5
   keyword_weight: 0.0                    # 0.0 = embeddings only (explore.py), 0.3 = TF-IDF blend
-  thresh_covered: 0.70
+  thresh_covered: 0.70                   # re-tune after switching to Qwen3-Embedding-4B
   thresh_partial: 0.60
   min_overlap: 0.50
 
@@ -35,18 +35,39 @@ match:
 
 rerank:
   enabled: true
-  model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
-  batch_size: 64
-  max_length: 256
-  min_stage1_score: 0.45                 # skip obvious non-matches before cross-encoder
-  thresh_covered: 0.25                   # down from 0.70 (100% precision, 75% recall on sample)
-  thresh_partial: 0.15                   # optional middle tier for quick browsing
-  min_overlap: 0.10                      # filters out the 0.50 false positive
-  label_sample_size: 100
+  model: "Qwen/Qwen3-Reranker-8B"
+  prompts:
+    anki: >-
+      Given an in-house medical school flashcard, determine whether the candidate AnKing flashcard tests the EXACT same specific fact, 
+      mechanism, or answer. Answer No if they merely share the same disease, organ, pathway, or drug but test different details 
+      (such as treatment vs. mechanism, or inheritance vs. symptoms).
+  default_prompt_name: anki
+  batch_size: 8
+  max_length: 512                  # bumped from 256 to match embed.max_seq_length
+  min_stage1_score: 0.30                 # lowered from 0.40 for higher recall with faster MPS reranking
+  thresh_covered: 0.93                   # re-tune after switching to Qwen3-Reranker-8B
+  thresh_partial: 0.85                   # middle tier for quick browsing
+  min_overlap: 0.18                      # filters low-overlap false positives while keeping synonyms
+  label_sample_size: 200
 
 tune:
-  labeled_csv: "/Users/manavparikh/Workspaces/mbp-workspace/anki/data/runs/msk1/review_pairs_reranked_labeled.csv"                      # null = data/runs/<run_name>/review_pairs_labeled.csv
+  labeled_csv: "/Users/manavparikh/Workspaces/mbp-workspace/anki/data/runs/yield1/review_pairs_reranked_labeled.csv"
   score_col: null                        # null = auto ("rerank_score" if present, else "score")
-  positive_labels: ["same"]              # use ["same", "partial"] for high-recall unsuspending
+  positive_labels: ["same", "partial"]   # includes partial matches for high-recall unsuspending
   min_precision: 0.90
 
+judge:
+  backend: "ollama"                      # "ollama" (free, local) or "gemini" (API)
+  model: "medgemma2:26b"                # local Apple Silicon MLX tag; or "gemini-3.5-flash-lite" for API
+  ollama_url: "http://localhost:11434/api/chat"
+
+  # Score window to judge:
+  # - Below min_judge_score -> stays "none" (skipped)
+  # - Between min_judge_score and auto_accept_score -> judged by LLM (catches BOTH covered FPs & partial FNs)
+  # - >= auto_accept_score (with min_overlap) -> auto-accepted as "covered" (set to 1.01 to judge everything)
+  min_judge_score: 0.70
+  auto_accept_score: 0.995
+  auto_accept_min_overlap: 0.18
+
+  rejected_bucket: "none"                # where LLM-rejected pairs go ("none" or "partial")
+  max_workers: 1                         # 1 for local Ollama; 8-12 for Gemini API

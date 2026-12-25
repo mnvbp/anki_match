@@ -26,7 +26,12 @@ def run(cfg, run_dir):
 
     print(f"Loading cross-encoder {rc['model']}...")
     from sentence_transformers import CrossEncoder
-    model = CrossEncoder(rc["model"], max_length=rc["max_length"])
+    model = CrossEncoder(
+    rc["model"],
+    max_length=rc["max_length"],
+    prompts=rc.get("prompts"),
+    default_prompt_name=rc.get("default_prompt_name"),
+)
 
     pairs = list(zip(candidates["anking"].fillna(""), candidates["inhouse"].fillna("")))
     logits = model.predict(
