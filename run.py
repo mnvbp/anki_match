@@ -1,10 +1,11 @@
 """
-Pipeline entry point. Chains embed -> match -> rerank, plus on-demand tune.
+Pipeline entry point. Chains embed -> match -> rerank -> judge -> export, plus on-demand tune.
 
 Examples:
   python run.py
-  python run.py --step match
-  python run.py --config configs/gi.yaml --force
+  python run.py --step judge
+  python run.py --step export --keep-intermediates
+  python run.py --config configs/yield2.yaml --force
 """
 
 import argparse
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from stages import embed, match, rerank, tune
+from stages import embed, export, judge, match, rerank, tune
 
 
 def load_config(path):
@@ -25,31 +26,37 @@ def main():
     ap.add_argument("--config", default="config.yaml", help="Path to YAML config")
     ap.add_argument(
         "--step",
-        choices=["all", "embed", "match", "rerank", "tune"],
+        choices=["all", "embed", "match", "rerank", "judge", "export", "tune"],
         default="all",
-        help="Stage to run (default: all = embed -> match -> rerank)",
+        help="Stage to run (default: all = embed -> match -> rerank -> judge -> export)",
     )
-    ap.add_argument("--force", action="store_true", help="Recompute even if outputs exist")
+    ap.add_argument("--force", action="store_true", help="Recompute caches/judgments even if outputs exist")
+    ap.add_argument("--keep-intermediates", action="store_true", help="Skip intermediate file cleanup in export")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
     data_dir = Path(cfg["data_dir"])
-    anking_dir = data_dir / "anking_cache"
+    cache_dir = Path(cfg.get("cache_dir", data_dir / "cache"))
     run_dir = data_dir / "runs" / cfg["run_name"]
-    anking_dir.mkdir(parents=True, exist_ok=True)
-    run_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Run: {cfg['run_name']} | Output dir: {run_dir.resolve()}\n")
+    for d in (cache_dir, run_dir):
+        d.mkdir(parents=True, exist_ok=True)
 
-    steps = ["embed", "match", "rerank"] if args.step == "all" else [args.step]
+    print(f"Run: {cfg['run_name']} | Cache: {cache_dir.resolve()} | Output: {run_dir.resolve()}\n")
+
+    steps = ["embed", "match", "rerank", "judge", "export"] if args.step == "all" else [args.step]
     for step in steps:
         print(f"==================== {step.upper()} ====================")
         if step == "embed":
-            embed.run(cfg, anking_dir, run_dir, force=args.force)
+            embed.run(cfg, cache_dir, force=args.force)
         elif step == "match":
-            match.run(cfg, anking_dir, run_dir)
+            match.run(cfg, cache_dir, run_dir)
         elif step == "rerank":
             rerank.run(cfg, run_dir)
+        elif step == "judge":
+            judge.run(cfg, run_dir, force=args.force)
+        elif step == "export":
+            export.run(cfg, run_dir, keep_intermediates=args.keep_intermediates)
         elif step == "tune":
             tune.run(cfg, run_dir)
         print()

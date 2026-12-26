@@ -121,21 +121,15 @@ def encode_texts(texts, model, batch_size):
 
 import shutil
 
-def run(cfg, anking_dir, run_dir, force=False):
+def run(cfg, cache_dir, force=False):
     ec = cfg["embed"]
-    anking_csv, anking_npy = anking_dir / "anking_notes.csv", anking_dir / "anking_emb.npy"
-
-    inhouse_cache_dir = anking_dir.parent / "inhouse_cache"
-    inhouse_cache_dir.mkdir(parents=True, exist_ok=True)
-    inhouse_cache_csv = inhouse_cache_dir / "inhouse_notes.csv"
-    inhouse_cache_npy = inhouse_cache_dir / "inhouse_emb.npy"
-
-    inhouse_csv, inhouse_npy = run_dir / "inhouse_notes.csv", run_dir / "inhouse_emb.npy"
+    anking_csv, anking_npy = cache_dir / "anking_notes.csv", cache_dir / "anking_emb.npy"
+    inhouse_csv, inhouse_npy = cache_dir / "inhouse_notes.csv", cache_dir / "inhouse_emb.npy"
 
     need_anking = force or not (anking_csv.exists() and anking_npy.exists())
-    need_inhouse_cache = force or not (inhouse_cache_csv.exists() and inhouse_cache_npy.exists())
+    need_inhouse = force or not (inhouse_csv.exists() and inhouse_npy.exists())
 
-    if need_anking or need_inhouse_cache:
+    if need_anking or need_inhouse:
         print(f"Loading model {ec['model']}...")
         from sentence_transformers import SentenceTransformer
         model = SentenceTransformer(ec["model"])
@@ -148,18 +142,13 @@ def run(cfg, anking_dir, run_dir, force=False):
         anking.to_csv(anking_csv, index=False)
         np.save(anking_npy, anking_emb)
     else:
-        print(f"Using cached AnKing embeddings in {anking_dir}")
+        print(f"Using cached AnKing embeddings in {cache_dir}")
 
-    if need_inhouse_cache:
+    if need_inhouse:
         print("Preparing & embedding in-house deck (cached globally)...")
         inhouse = prepare(load_deck(cfg["inhouse_apkg"], ec["inhouse_fields"]), ec["min_chars"])
         inhouse_emb = encode_texts(inhouse["text"].tolist(), model, ec["batch_size"])
-        inhouse.to_csv(inhouse_cache_csv, index=False)
-        np.save(inhouse_cache_npy, inhouse_emb)
+        inhouse.to_csv(inhouse_csv, index=False)
+        np.save(inhouse_npy, inhouse_emb)
     else:
-        print(f"Using cached in-house embeddings in {inhouse_cache_dir}")
-
-    # Copy cached in-house files into run_dir if not already there
-    if force or not (inhouse_csv.exists() and inhouse_npy.exists()):
-        shutil.copy2(inhouse_cache_csv, inhouse_csv)
-        shutil.copy2(inhouse_cache_npy, inhouse_npy)
+        print(f"Using cached in-house embeddings in {cache_dir}")

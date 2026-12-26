@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """
 Extract subdeck/lecture names from an Anki Krewe .apkg file, merge with
-reranked_long.csv, and export:
+covered.csv (or coverage_judged.csv), and export:
   - Per-lecture AnKing nid: search strings (unsuspend_by_lecture.txt)
   - Per-lecture summary with top AnKing tags (lecture_summary.csv)
   - Per-lecture AnKing tag breakdown (lecture_anking_tags.csv)
   - Full lecture-to-AnKing match table (lecture_anking_matches.csv)
 """
 
-import argparse
 import json
 import sqlite3
 import tempfile
@@ -17,6 +16,23 @@ from collections import Counter
 from pathlib import Path
 
 import pandas as pd
+
+# --- Configuration -----------------------------------------------------------
+APKG_PATH = Path("data/decks/Anki Krewe T1 Decks.apkg")
+MATCH_FILES = [
+    Path("data/runs/yield1/covered.csv"),
+    # Path("data/runs/yield2/covered.csv"),
+]
+OUT_DIR = Path("data/runs/by_lecture")
+
+BUCKETS = {"covered"}             # used if passing coverage_judged.csv instead of covered.csv
+MIN_SCORE = 0.0                   # optional extra rerank_score floor (0.0 = trust judge/bucket)
+POLICY = "allow_overlap"          # "allow_overlap" or "best_match"
+LECTURE_FILTER = None             # optional regex string, e.g. r"Cardio|GI"
+TAG_PREFIX = "#AK_Step1_v12::#FirstAid::"
+TAG_DEPTH = 4                     # 4 = Block::Subject
+BATCH_SIZE = 400
+# -----------------------------------------------------------------------------
 
 
 def extract_inhouse_decks(apkg_path: Path) -> pd.DataFrame:
@@ -77,8 +93,8 @@ def extract_inhouse_decks(apkg_path: Path) -> pd.DataFrame:
     return df[["inhouse_nid", "lecture_name"]].drop_duplicates()
 
 
-def load_reranked(paths: list[Path]) -> pd.DataFrame:
-    """Load and concatenate one or more reranked_long.csv files."""
+def load_matches(paths: list[Path]) -> pd.DataFrame:
+    """Load and concatenate one or more covered.csv / coverage_judged.csv files."""
     frames = []
     for p in paths:
         df = pd.read_csv(p)
@@ -96,6 +112,9 @@ def load_reranked(paths: list[Path]) -> pd.DataFrame:
         if missing:
             raise ValueError(f"{p} is missing required columns: {missing}")
 
+        if "bucket" in df.columns and BUCKETS:
+            df = df[df["bucket"].isin(BUCKETS)].copy()
+
         if "anking_tags" not in df.columns:
             df["anking_tags"] = ""
 
@@ -108,29 +127,23 @@ def load_reranked(paths: list[Path]) -> pd.DataFrame:
     )
 
 
-def build_per_lecture_table(
-    reranked: pd.DataFrame,
-    inhouse_decks: pd.DataFrame,
-    thresh: float,
-    policy: str,
-    lecture_filter: str | None = None,
-) -> pd.DataFrame:
-    """Merge reranked pairs with lecture names, filter, and deduplicate."""
-    df = reranked[reranked["rerank_score"] >= thresh].copy()
+def build_per_lecture_table(matches: pd.DataFrame, inhouse_decks: pd.DataFrame) -> pd.DataFrame:
+    """Merge matched pairs with lecture names, filter, and deduplicate."""
+    df = matches[matches["rerank_score"] >= MIN_SCORE].copy()
     df = df.merge(inhouse_decks, on="inhouse_nid", how="left")
     df["lecture_name"] = df["lecture_name"].fillna("Unknown")
 
-    if lecture_filter:
-        df = df[df["lecture_name"].str.contains(lecture_filter, case=False, na=False)]
+    if LECTURE_FILTER:
+        df = df[df["lecture_name"].str.contains(LECTURE_FILTER, case=False, na=False)]
 
     df = df.sort_values("rerank_score", ascending=False)
 
-    if policy == "best_match":
+    if POLICY == "best_match":
         df = df.drop_duplicates(subset=["anking_nid"], keep="first")
-    elif policy == "allow_overlap":
+    elif POLICY == "allow_overlap":
         df = df.drop_duplicates(subset=["lecture_name", "anking_nid"], keep="first")
     else:
-        raise ValueError(f"Unknown policy: {policy}")
+        raise ValueError(f"Unknown POLICY: {POLICY}")
 
     return df.sort_values(["lecture_name", "rerank_score"], ascending=[True, False])
 
@@ -156,87 +169,40 @@ def format_batches(nids: list[int], batch_size: int) -> list[str]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Export AnKing nid queries and tags per lecture.")
-    parser.add_argument("--apkg", type=Path, required=True, help="Path to Anki Krewe .apkg")
-    parser.add_argument(
-        "--reranked",
-        type=Path,
-        nargs="+",
-        required=True,
-        help="One or more reranked_long.csv files",
-    )
-    parser.add_argument(
-        "--out-dir",
-        type=Path,
-        default=Path("data/runs/by_lecture"),
-        help="Output directory",
-    )
-    parser.add_argument("--thresh", type=float, default=0.85, help="Minimum rerank_score")
-    parser.add_argument(
-        "--policy",
-        choices=["allow_overlap", "best_match"],
-        default="allow_overlap",
-        help="How to handle AnKing notes matching multiple lectures",
-    )
-    parser.add_argument("--filter", type=str, default=None, help="Optional regex filter on lecture_name")
-    parser.add_argument(
-        "--tag-prefix",
-        type=str,
-        default="#AK_Step1_v12::#FirstAid::",
-        help="AnKing tag prefix to summarize per lecture (default: #AK_Step1_v12::#FirstAid::)",
-    )
-    parser.add_argument(
-        "--tag-depth",
-        type=int,
-        default=4,
-        help="Hierarchy depth for tag summaries (4 = Block::Subject)",
-    )
-    parser.add_argument("--batch-size", type=int, default=400, help="Max nids per Anki search string")
-    args = parser.parse_args()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-
-    print(f"Extracting in-house subdecks from {args.apkg}...")
-    inhouse_decks = extract_inhouse_decks(args.apkg)
+    print(f"Extracting in-house subdecks from {APKG_PATH}...")
+    inhouse_decks = extract_inhouse_decks(APKG_PATH)
     print(
         f"  Mapped {inhouse_decks['inhouse_nid'].nunique():,} in-house notes "
         f"across {inhouse_decks['lecture_name'].nunique():,} subdecks."
     )
 
-    print("Loading reranked pairs...")
-    reranked = load_reranked(args.reranked)
-
-    per_lecture = build_per_lecture_table(
-        reranked=reranked,
-        inhouse_decks=inhouse_decks,
-        thresh=args.thresh,
-        policy=args.policy,
-        lecture_filter=args.filter,
-    )
+    print("Loading matched pairs...")
+    matches = load_matches(MATCH_FILES)
+    per_lecture = build_per_lecture_table(matches, inhouse_decks)
 
     # 1. Full lecture-to-AnKing mapping table
-    mapping_csv = args.out_dir / "lecture_anking_matches.csv"
+    mapping_csv = OUT_DIR / "lecture_anking_matches.csv"
     per_lecture.to_csv(mapping_csv, index=False)
 
     # 2. Per-lecture summary, tag breakdown, and nid search strings
-    summary_rows = []
-    tag_rows = []
-    txt_lines = []
+    summary_rows, tag_rows, txt_lines = [], [], []
 
     for lecture, group in per_lecture.groupby("lecture_name", sort=True):
         nids = group["anking_nid"].astype(int).tolist()
-        batches = format_batches(nids, args.batch_size)
+        batches = format_batches(nids, BATCH_SIZE)
 
         tag_counts: Counter = Counter()
         for t_str in group["anking_tags"]:
-            for t in extract_matching_tags(t_str, args.tag_prefix, args.tag_depth):
+            for t in extract_matching_tags(t_str, TAG_PREFIX, TAG_DEPTH):
                 tag_counts[t] += 1
 
         for tag, cnt in tag_counts.most_common():
             tag_rows.append({"lecture_name": lecture, "anking_tag": tag, "anking_notes": cnt})
 
         top_tags = "; ".join(
-            f"{t.removeprefix(args.tag_prefix)} ({c})" for t, c in tag_counts.most_common(3)
+            f"{t.removeprefix(TAG_PREFIX)} ({c})" for t, c in tag_counts.most_common(3)
         )
 
         summary_rows.append(
@@ -258,13 +224,13 @@ def main() -> None:
         txt_lines.append("")
 
     summary_df = pd.DataFrame(summary_rows).sort_values("anking_notes", ascending=False)
-    summary_csv = args.out_dir / "lecture_summary.csv"
+    summary_csv = OUT_DIR / "lecture_summary.csv"
     summary_df.to_csv(summary_csv, index=False)
 
-    tags_csv = args.out_dir / "lecture_anking_tags.csv"
+    tags_csv = OUT_DIR / "lecture_anking_tags.csv"
     pd.DataFrame(tag_rows).to_csv(tags_csv, index=False)
 
-    queries_txt = args.out_dir / "unsuspend_by_lecture.txt"
+    queries_txt = OUT_DIR / "unsuspend_by_lecture.txt"
     queries_txt.write_text("\n".join(txt_lines), encoding="utf-8")
 
     print("\nDone! Wrote:")

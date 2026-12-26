@@ -65,38 +65,13 @@ def keyword_scores(anking_text, inhouse_text, idx):
         out[:, j] = np.asarray(A.multiply(B[idx[:, j]]).sum(axis=1)).ravel()
     return out
 
-
-def write_tag_summary(df, out_path, prefix, depth):
-    tag_rows = []
-    for tags, b in zip(df["anking_tags"].fillna(""), df["bucket"]):
-        seen = set()
-        for t in tags.split():
-            if t.startswith(prefix):
-                seen.add("::".join(t.split("::")[:depth]))
-        tag_rows += [{"tag": t, "bucket": b} for t in seen]
-    if not tag_rows:
-        print(f"No tags started with {prefix!r}; skipping {out_path.name}.")
-        return
-    summary = (
-        pd.DataFrame(tag_rows)
-        .pivot_table(index="tag", columns="bucket", aggfunc="size", fill_value=0)
-    )
-    for col in ("covered", "partial", "none"):
-        if col not in summary:
-            summary[col] = 0
-    summary["total"] = summary[["covered", "partial", "none"]].sum(axis=1)
-    summary["pct_covered"] = (summary["covered"] / summary["total"]).round(3)
-    summary.sort_values("total", ascending=False).to_csv(out_path)
-    print(f"Wrote {out_path.name} ({len(summary)} tags)")
-
-
-def run(cfg, anking_dir, run_dir):
+def run(cfg, cache_dir, run_dir):
     mc = cfg["match"]
 
-    a = pd.read_csv(anking_dir / "anking_notes.csv")
-    h = pd.read_csv(run_dir / "inhouse_notes.csv")
-    ae = np.load(anking_dir / "anking_emb.npy")
-    he = np.load(run_dir / "inhouse_emb.npy")
+    a = pd.read_csv(cache_dir / "anking_notes.csv")
+    h = pd.read_csv(cache_dir / "inhouse_notes.csv")
+    ae = np.load(cache_dir / "anking_emb.npy")
+    he = np.load(cache_dir / "inhouse_emb.npy")
 
     a["tags"] = a["tags"].fillna("")
     h["tags"] = h["tags"].fillna("")
@@ -152,43 +127,4 @@ def run(cfg, anking_dir, run_dir):
         term_overlap(x, y) for x, y in zip(long["anking"], long["inhouse"])
     ]
     long.to_csv(run_dir / "matches_long.csv", index=False)
-
-    # ---- best match per AnKing note + bucketing -----------------------------
-    best = long[long["rank"] == 1].drop(columns=["rank"]).copy()
-    best["bucket"] = np.where(
-        (best["score"] >= mc["thresh_covered"]) & (best["term_overlap"] >= mc["min_overlap"]),
-        "covered",
-        np.where(best["score"] >= mc["thresh_partial"], "partial", "none"),
-    )
-    best = best.sort_values("score", ascending=False).reset_index(drop=True)
-    best.to_csv(run_dir / "coverage.csv", index=False)
-
-    gaps = best[best["bucket"] == "none"].sort_values(["yield", "score"], na_position="last")
-    gaps.to_csv(run_dir / "gaps.csv", index=False)
-
-    review = best[best["score"] >= mc["review_min_score"]].copy()
-    review["label"] = ""  # fill in: same / partial / different
-    review[["score", "term_overlap", "label", "anking", "inhouse"]].to_csv(
-        run_dir / "review_pairs.csv", index=False
-    )
-
-    write_tag_summary(best, run_dir / "tag_summary.csv", mc["tag_prefix"], mc["tag_depth"])
-
-    # ---- report -------------------------------------------------------------
-    print("\nBucket counts:")
-    print(best["bucket"].value_counts().to_string())
-    if best["yield"].notna().any():
-        print("\nBuckets by yield:")
-        print(pd.crosstab(best["yield"], best["bucket"]).to_string())
-
-    pd.set_option("display.max_colwidth", 120)
-    pd.set_option("display.width", 250)
-    band = best[(best["score"] >= mc["band_low"]) & (best["score"] < mc["band_high"])]
-    print(f"\n{len(band)} pairs in [{mc['band_low']}, {mc['band_high']}); sample:")
-    if len(band):
-        print(
-            band.sample(min(mc["band_sample"], len(band)), random_state=1)[
-                ["score", "term_overlap", "anking", "inhouse"]
-            ].to_string()
-        )
-    print(f"\nExported {len(review)} pairs to review_pairs.csv")
+    print(f"Wrote matches_long.csv ({len(long)} pairs)")

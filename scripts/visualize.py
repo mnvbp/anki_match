@@ -1,44 +1,75 @@
+#!/usr/bin/env python3
+"""Plot KDE score separation by hand-labeled match class."""
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
-import matplotlib.pyplot as plt
 
-# Load your labeled pairs
-df = pd.read_csv("data/runs/allhighyield/review_pairs_reranked_labeled.csv")
+# --- Configuration -----------------------------------------------------------
+LABELED_CSV = Path("data/eval/yield1_labeled.csv")
+OUT_PNG = LABELED_CSV.with_name("score_density_by_label.png")
 
-# Auto-detect the rerank score column
-score_col = next(c for c in ["rerank_score", "score", "qwen_score"] if c in df.columns)
+JUDGE_CUTOFF = 0.70
+PARTIAL_CUTOFF = 0.85
+COVERED_CUTOFF = 0.93
+# -----------------------------------------------------------------------------
 
-palette = {
+LABEL_MAP = {
+    "1": "same",
+    "0": "different",
+    "same": "same",
+    "partial": "partial",
+    "different": "different",
+}
+
+PALETTE = {
     "different": "#e74c3c",  # red
     "partial": "#f1c40f",    # gold
     "same": "#2ecc71",       # green
 }
 
+df = pd.read_csv(LABELED_CSV)
+df["label"] = (
+    df["label"]
+    .astype(str)
+    .str.strip()
+    .str.lower()
+    .str.replace(r"\.0$", "", regex=True)
+    .map(LABEL_MAP)
+)
+
+score_col = next(c for c in ["rerank_score", "score", "qwen_score"] if c in df.columns)
+
 plt.figure(figsize=(10, 5.5))
 
 for label in ["different", "partial", "same"]:
     subset = df[df["label"] == label]
+    if len(subset) < 2:
+        continue
     sns.kdeplot(
         data=subset,
         x=score_col,
         label=f"{label} (n={len(subset)})",
-        color=palette[label],
+        color=PALETTE[label],
         fill=True,
         alpha=0.35,
         linewidth=2,
-        clip=(0, 1),          # keeps density inside [0, 1]
-        bw_adjust=0.7,        # lower = sharper peaks, higher = smoother
+        clip=(0, 1),
+        bw_adjust=0.7,
     )
 
-# Cutoff lines
-plt.axvline(0.25, color="gray", linestyle="--", linewidth=1.5, label="partial cutoff (0.25)")
-plt.axvline(0.85, color="black", linestyle="--", linewidth=1.5, label="covered cutoff (0.85)")
+plt.axvline(JUDGE_CUTOFF, color="#7f8c8d", linestyle=":", linewidth=1.5, label=f"judge min ({JUDGE_CUTOFF})")
+plt.axvline(PARTIAL_CUTOFF, color="gray", linestyle="--", linewidth=1.5, label=f"partial ({PARTIAL_CUTOFF})")
+plt.axvline(COVERED_CUTOFF, color="black", linestyle="--", linewidth=1.5, label=f"covered ({COVERED_CUTOFF})")
 
 plt.xlim(0, 1)
 plt.xlabel("Qwen3 Rerank Score")
 plt.ylabel("Density")
-plt.title("Score Separation by Label (Qwen3-Reranker-8B)")
+plt.title(f"Score Separation by Label ({LABELED_CSV.stem})")
 plt.legend(frameon=True)
 plt.tight_layout()
-plt.savefig("score_density_by_label.png", dpi=300)
+plt.savefig(OUT_PNG, dpi=300)
+print(f"Saved {OUT_PNG}")
 plt.show()

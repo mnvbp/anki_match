@@ -1,9 +1,7 @@
-"""Stage 3: rerank Top-K candidates with a cross-encoder and rebuild coverage."""
+"""Stage 2: rerank Top-K candidates with a cross-encoder and rebuild coverage."""
 
 import numpy as np
 import pandas as pd
-
-from stages.match import write_tag_summary
 
 
 def sigmoid(x):
@@ -12,7 +10,6 @@ def sigmoid(x):
 
 def run(cfg, run_dir):
     rc = cfg["rerank"]
-    mc = cfg["match"]
 
     if not rc["enabled"]:
         print("Reranking disabled in config. Skipping.")
@@ -26,12 +23,13 @@ def run(cfg, run_dir):
 
     print(f"Loading cross-encoder {rc['model']}...")
     from sentence_transformers import CrossEncoder
+
     model = CrossEncoder(
-    rc["model"],
-    max_length=rc["max_length"],
-    prompts=rc.get("prompts"),
-    default_prompt_name=rc.get("default_prompt_name"),
-)
+        rc["model"],
+        max_length=rc["max_length"],
+        prompts=rc.get("prompts"),
+        default_prompt_name=rc.get("default_prompt_name"),
+    )
 
     pairs = list(zip(candidates["anking"].fillna(""), candidates["inhouse"].fillna("")))
     logits = model.predict(
@@ -46,7 +44,6 @@ def run(cfg, run_dir):
         ["anking_note_id", "rerank_score"], ascending=[True, False]
     ).reset_index(drop=True)
     candidates["rerank_rank"] = candidates.groupby("anking_note_id").cumcount() + 1
-    candidates.to_csv(run_dir / "reranked_long.csv", index=False)
 
     # Merge best reranked candidate back onto all Stage 1 notes.
     top_rr = candidates[candidates["rerank_rank"] == 1].drop(columns=["rerank_rank"])
@@ -73,15 +70,13 @@ def run(cfg, run_dir):
     best = best.sort_values("rerank_score", ascending=False).reset_index(drop=True)
     best.to_csv(run_dir / "coverage_reranked.csv", index=False)
 
-    gaps = best[best["bucket"] == "none"].sort_values(
-        ["yield", "rerank_score"], na_position="last"
-    )
-    gaps.to_csv(run_dir / "gaps_reranked.csv", index=False)
-
     print("\nCoverage after reranking:")
     print(best["bucket"].value_counts().to_string())
     scored = best[best["rerank_score"] > 0]
-    print(f"Rerank percentiles (non-zero): {scored['rerank_score'].quantile([.1, .25, .5, .75, .9]).round(3).to_dict()}")
+    print(
+        f"Rerank percentiles (non-zero): "
+        f"{scored['rerank_score'].quantile([.1, .25, .5, .75, .9]).round(3).to_dict()}"
+    )
 
     # Stratified sample across non-zero rerank scores for hand-labeling.
     if len(scored):
@@ -96,5 +91,3 @@ def run(cfg, run_dir):
             label=""  # fill in: same / partial / different
         ).to_csv(run_dir / "review_pairs_reranked.csv", index=False)
         print(f"Exported {len(sample)} pairs to review_pairs_reranked.csv")
-
-    write_tag_summary(best, run_dir / "tag_summary_reranked.csv", mc["tag_prefix"], mc["tag_depth"])

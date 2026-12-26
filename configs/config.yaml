@@ -1,0 +1,75 @@
+run_name: yield1
+data_dir: data
+cache_dir: data/cache
+
+inhouse_apkg: "data/decks/Anki Krewe T1 Decks.apkg"
+anking_apkg: "data/decks/AnKing Step Deck.apkg"
+
+embed:
+  model: "Qwen/Qwen3-Embedding-4B"
+  max_seq_length: 512
+  batch_size: 32
+  min_chars: 15
+  inhouse_fields: ["Text", "Front", "Back", "Header", "Footer"]
+  anking_fields: ["Text"]
+
+match:
+  anking_tags_any: ["#AK_Step1_v12::#Low/HighYield::1-HighYield"]
+  inhouse_tags_any: []
+  max_yield: null
+  include_no_yield: false
+  yield_regex: 'yield\D*(\d)'
+
+  top_k: 5
+  keyword_weight: 0.0
+  thresh_covered: 0.70
+  thresh_partial: 0.60
+  min_overlap: 0.50
+
+  band_low: 0.70
+  band_high: 0.80
+  band_sample: 15
+  review_min_score: 0.65
+
+  tag_prefix: "#AK_Step1"
+  tag_depth: 3
+
+rerank:
+  enabled: true
+  model: "Qwen/Qwen3-Reranker-8B"
+  prompts:
+    anki: >-
+      Given an in-house medical school flashcard, determine whether the candidate AnKing flashcard tests the EXACT same specific fact,
+      mechanism, or answer. Answer No if they merely share the same disease, organ, pathway, or drug but test different details
+      (such as treatment vs. mechanism, or inheritance vs. symptoms).
+  default_prompt_name: anki
+  batch_size: 8
+  max_length: 512
+  min_stage1_score: 0.30
+  thresh_covered: 0.93
+  thresh_partial: 0.85
+  min_overlap: 0.18
+  label_sample_size: 200
+
+tune:
+  labeled_csv: "data/eval/yield1_labeled.csv"
+  score_col: null
+  positive_labels: ["same", "partial"]
+  min_precision: 0.90
+
+judge:
+  enabled: true
+  backend: "ollama"                      # "ollama" (local) or "gemini" (API)
+  model: "medgemma2:26b"
+  ollama_url: "http://localhost:11434/api/chat"
+  prompt_version: "v2_closed_world_3way" # bump to auto-invalidate stale cache entries
+
+  min_judge_score: 0.70
+  auto_accept_score: 0.995
+  auto_accept_min_overlap: 0.18
+  low_score_guard_below: 0.80            # rescues below this require term_overlap >= low_score_min_overlap
+  low_score_min_overlap: 0.10
+
+export:
+  batch_size: 400
+  cleanup_intermediates: true
