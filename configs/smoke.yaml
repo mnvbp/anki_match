@@ -60,7 +60,7 @@ tune:
 judge:
   enabled: true
   backend: "ollama"
-  model: "gpt-oss:20b"
+  model: "medgemma2:26b"
   ollama_url: "http://localhost:11434/api/chat"
   prompt_version: "v2_closed_world_3way" # bump to auto-invalidate stale cache entries
   timeout: 120

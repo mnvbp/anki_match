@@ -62,7 +62,7 @@ tune:
 judge:
   enabled: true
   backend: "ollama"
-  model: "gpt-oss:20b"
+  model: "medgemma2:26b"
   ollama_url: "http://localhost:11434/api/chat"
   prompt_version: "v3_studyready_3way_top5"  # bumped to auto-invalidate v2 cache
   timeout: 120
