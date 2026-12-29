@@ -6,14 +6,15 @@ Maps in-house medical school Anki cards to High-Yield AnKing Step 1 notes so you
 
 1. **Embed & Match (`stages/embed.py`, `stages/match.py`):** Embeds both decks with `Qwen/Qwen3-Embedding-4B` (cached in `data/cache/`) and retrieves top-k candidate pairs.
 2. **Rerank (`stages/rerank.py`):** Scores candidate pairs with `Qwen/Qwen3-Reranker-8B` (MPS-accelerated on Apple Silicon).
-3. **Judge (`stages/judge.py`):** Auto-accepts high-confidence pairs and sends borderline pairs to a local Ollama model (`medgemma2:26b`) for fact-level verification. Results are checkpointed in `judge_cache.jsonl`.
+3. **Judge (`stages/judge.py`):** Auto-accepts high-confidence pairs and sends borderline pairs to a local Ollama model (`gpt-oss:20b`) for fact-level verification. Results are checkpointed in `judge_cache.jsonl`.
 4. **Export (`stages/export.py`):** Writes bucketed CSVs (`covered.csv`, `partial.csv`, `not_covered.csv`), `tag_summary.csv`, and batched `unsuspend_*.txt` search strings for Anki.
 
 ## Project Layout
 
 ```text
-├── config.yaml                 # Single source of truth for paths, models, and thresholds
-├── configs/smoke.yaml          # Fast subset config for testing
+├── configs/
+│   ├── config.yaml             # Single source of truth for paths, models, and thresholds
+│   └── smoke.yaml              # Fast subset config for testing
 ├── run.py                      # Pipeline CLI entrypoint
 ├── stages/                     # Core pipeline stages (embed, match, rerank, tune, judge, export)
 ├── scripts/
@@ -36,19 +37,19 @@ uv pip install -r requirements.txt
 ```
 
 * Place your `.apkg` exports in `data/decks/`.
-* Start Ollama locally with `medgemma2:26b` pulled for Stage 3.
+* Start Ollama locally with `gpt-oss:20b` pulled for Stage 3.
 * Install **AnkiConnect** (`2055492159`) in Anki Desktop for the review-side scripts.
 
 ## Usage
 
 Run the full pipeline:
 ```bash
-uv run python run.py --config config.yaml
+uv run python run.py --config configs/config.yaml
 ```
 
 Run a single stage or smoke test:
 ```bash
-uv run python run.py --config config.yaml --step judge
+uv run python run.py --config configs/config.yaml --step judge
 uv run python run.py --config configs/smoke.yaml
 ```
 

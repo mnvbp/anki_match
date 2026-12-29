@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from stages import DEFAULT_CONFIG
+
 
 LABEL_MAP = {
     "1": "same",
@@ -69,7 +71,7 @@ def tune_df(df, score_col=None, positive_labels=("same", "partial"), min_precisi
 
 def run(cfg, run_dir):
     tc = cfg["tune"]
-    path = Path(tc["labeled_csv"]) if tc.get("labeled_csv") else Path(run_dir) / "review_pairs_labeled.csv"
+    path = Path(tc["labeled_csv"])
     if not path.exists():
         raise SystemExit(
             f"Labeled file not found: {path}\n"
@@ -79,16 +81,16 @@ def run(cfg, run_dir):
     df = pd.read_csv(path)
     tune_df(
         df,
-        score_col=tc.get("score_col"),
-        positive_labels=tc.get("positive_labels", ["same", "partial"]),
-        min_precision=tc.get("min_precision", 0.90),
+        score_col=tc["score_col"],
+        positive_labels=tc["positive_labels"],
+        min_precision=tc["min_precision"],
     )
 
 
 def main():
     parser = argparse.ArgumentParser(description="Grid search thresholds on a labeled CSV.")
     parser.add_argument("csv", nargs="?", help="Path to labeled CSV (overrides config.yaml)")
-    parser.add_argument("--config", default="config.yaml", help="Path to config.yaml")
+    parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to config.yaml")
     parser.add_argument("--run-dir", default=".", help="Run directory if using config.yaml")
     parser.add_argument("--score-col", default=None, help="Score column (default: auto)")
     parser.add_argument("--min-precision", type=float, default=None, help="Target minimum precision")

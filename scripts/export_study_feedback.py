@@ -1,13 +1,18 @@
+import argparse
 import json
 import urllib.request
 from pathlib import Path
 import pandas as pd
 
+ap = argparse.ArgumentParser(description="Pull study feedback from Anki back to CSV/JSONL.")
+ap.add_argument("--run", required=True, help="Run name under data/runs/")
+args = ap.parse_args()
+
 ROOT = Path(__file__).resolve().parent.parent
-RUN_NAME = "yield1"
+RUN_NAME = args.run
 RUN_DIR = ROOT / f"data/runs/{RUN_NAME}"
 JUDGED_CSV = RUN_DIR / "coverage_judged.csv"
-OUT_CSV = RUN_DIR / "coverage_judged.csv"  # or "coverage_judged_feedback.csv"
+OUT_CSV = RUN_DIR / "coverage_judged_feedback.csv"  # or "coverage_judged_feedback.csv"
 ANKI_URL = "http://localhost:8765"
 
 FLAG_NAMES = {1: "red", 2: "orange", 3: "green", 4: "blue", 5: "pink", 6: "turquoise", 7: "purple"}
@@ -24,6 +29,11 @@ def anki(action, **params):
 
 
 cids = anki("findCards", query=f"tag:inhouse_match::{RUN_NAME}::*")
+if not cids:
+    raise SystemExit(
+        f"No cards found for tag:inhouse_match::{RUN_NAME}::*. "
+        "Run scripts/push_inhouse_to_anking.py first."
+    )
 cards = anki("cardsInfo", cards=cids)
 
 by_note = {}

@@ -1,8 +1,13 @@
+import argparse
 import re
 from pathlib import Path
 import pandas as pd
 
-RUN_DIR = Path("data/runs/yield1")
+ap = argparse.ArgumentParser(description="Analyze block & subject coverage.")
+ap.add_argument("--run", required=True, help="Run name under data/runs/")
+args = ap.parse_args()
+
+RUN_DIR = Path("data/runs") / args.run
 
 judged = RUN_DIR / "coverage_judged.csv"
 src = judged if judged.exists() else RUN_DIR / "coverage_reranked.csv"

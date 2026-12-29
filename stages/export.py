@@ -7,7 +7,7 @@ import pandas as pd
 import yaml
 
 INTERMEDIATE_FILES = [
-    "matches_long.csv",
+    #"matches_long.csv",
 ]
 
 BUCKET_FILES = {
@@ -40,32 +40,37 @@ def write_tag_summary(df: pd.DataFrame, out_path: Path, prefix: str, depth: int)
     print(f"Wrote {out_path.name} ({len(summary)} tags)")
 
 def run(cfg: dict, run_dir: Path, keep_intermediates: bool = False):
-    ec = cfg.get("export", {})
-    rc = cfg.get("rerank", {})
-    mc = cfg.get("match", {})
-    batch_size = int(ec.get("batch_size", 400))
-    do_cleanup = ec.get("cleanup_intermediates", True) and not keep_intermediates
+    ec = cfg["export"]
+    rc = cfg["rerank"]
+    mc = cfg["match"]
+    jc = cfg["judge"]
+    batch_size = int(ec["batch_size"])
+    do_cleanup = ec["cleanup_intermediates"] and not keep_intermediates
 
     run_dir = Path(run_dir)
     judged_src = run_dir / "coverage_judged.csv"
-    src = judged_src if judged_src.exists() else run_dir / "coverage_reranked.csv"
-    if not src.exists():
-        raise FileNotFoundError(f"Missing {src}")
+    if jc["enabled"]:
+        if not judged_src.exists():
+            raise FileNotFoundError(f"Missing {judged_src} (judge.enabled is true)")
+        src = judged_src
+    else:
+        src = run_dir / "coverage_reranked.csv"
+        if not src.exists():
+            raise FileNotFoundError(f"Missing {src}")
 
     print(f"Exporting from {src.name}")
     df = pd.read_csv(src)
 
-    # Re-bucket from rerank thresholds only if Stage 3 judge hasn't been run
-    if src.name != "coverage_judged.csv":
-        t_cov = rc.get("thresh_covered")
-        t_part = rc.get("thresh_partial")
-        min_ov = rc.get("min_overlap", 0.0)
-        if t_cov is not None and t_part is not None:
-            df["bucket"] = "none"
-            df.loc[df["rerank_score"] >= t_part, "bucket"] = "partial"
-            df.loc[(df["rerank_score"] >= t_cov) & (df["term_overlap"] >= min_ov), "bucket"] = "covered"
-            df.to_csv(src, index=False)
-            print(f"Re-bucketed with thresh_covered={t_cov}, thresh_partial={t_part}, min_overlap={min_ov}")
+    # Re-bucket from rerank thresholds only if Stage 3 judge is disabled
+    if not jc["enabled"]:
+        t_cov = rc["thresh_covered"]
+        t_part = rc["thresh_partial"]
+        min_ov = rc["min_overlap"]
+        df["bucket"] = "none"
+        df.loc[df["rerank_score"] >= t_part, "bucket"] = "partial"
+        df.loc[(df["rerank_score"] >= t_cov) & (df["term_overlap"] >= min_ov), "bucket"] = "covered"
+        df.to_csv(src, index=False)
+        print(f"Re-bucketed with thresh_covered={t_cov}, thresh_partial={t_part}, min_overlap={min_ov}")
 
     df = df.sort_values(by=["rerank_score", "score"], ascending=[False, False]).reset_index(drop=True)
 
@@ -91,8 +96,8 @@ def run(cfg: dict, run_dir: Path, keep_intermediates: bool = False):
     write_tag_summary(
         df,
         run_dir / "tag_summary.csv",
-        mc.get("tag_prefix", "#AK_Step1"),
-        int(mc.get("tag_depth", 3)),
+        mc["tag_prefix"],
+        int(mc["tag_depth"]),
     )
 
     if do_cleanup:

@@ -1,5 +1,6 @@
 run_name: smoketest
 data_dir: data
+cache_dir: data/cache
 
 inhouse_apkg: "data/decks/Anki Krewe T1 Decks.apkg"
 anking_apkg: "data/decks/AnKing Step Deck.apkg"
@@ -13,7 +14,7 @@ embed:
   anking_fields: ["Text"]
 
 match:
-  anking_tags_any: ["#AK_Step1_v12::#FirstAid::07_Cardiovascular::02_Anatomy"]
+  anking_tags_all: ["#AK_Step1_v12::#FirstAid::07_Cardiovascular::02_Anatomy"]
   inhouse_tags_any: []
   max_yield: null
   include_no_yield: false
@@ -58,17 +59,21 @@ tune:
 
 judge:
   enabled: true
-  backend: "ollama"                      # "ollama" (local) or "gemini" (API)
-  model: "medgemma2:26b"
+  backend: "ollama"
+  model: "gpt-oss:20b"
   ollama_url: "http://localhost:11434/api/chat"
   prompt_version: "v2_closed_world_3way" # bump to auto-invalidate stale cache entries
+  timeout: 120
+  num_predict: 512
+  think: false
 
   min_judge_score: 0.70
   auto_accept_score: 0.995
   auto_accept_min_overlap: 0.18
   low_score_guard_below: 0.80            # rescues below this require term_overlap >= low_score_min_overlap
   low_score_min_overlap: 0.10
-  max_workers: 1
+  max_candidates: 5
+  cand_min_score: 0.70
 
 export:
   batch_size: 400

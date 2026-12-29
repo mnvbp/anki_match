@@ -1,4 +1,4 @@
-run_name: yield1
+run_name: pulmonologyyield1
 data_dir: data
 cache_dir: data/cache
 
@@ -14,7 +14,9 @@ embed:
   anking_fields: ["Text"]
 
 match:
-  anking_tags_any: ["#AK_Step1_v12::#Low/HighYield::1-HighYield"]
+  anking_tags_all:
+    - "#AK_Step1_v12::#Low/HighYield::1-HighYield"
+    - "#AK_Step1_v12::^Systems::Respiratory"
   inhouse_tags_any: []
   max_yield: null
   include_no_yield: false
@@ -59,17 +61,23 @@ tune:
 
 judge:
   enabled: true
-  backend: "ollama"                      # "ollama" (local) or "gemini" (API)
-  model: "medgemma2:26b"
+  backend: "ollama"
+  model: "gpt-oss:20b"
   ollama_url: "http://localhost:11434/api/chat"
-  prompt_version: "v2_closed_world_3way" # bump to auto-invalidate stale cache entries
+  prompt_version: "v3_studyready_3way_top5"  # bumped to auto-invalidate v2 cache
+  timeout: 120
+  num_predict: 512
+  think: false
 
   min_judge_score: 0.70
-  auto_accept_score: 0.995
+  auto_accept_score: 0.990
   auto_accept_min_overlap: 0.18
   low_score_guard_below: 0.80            # rescues below this require term_overlap >= low_score_min_overlap
   low_score_min_overlap: 0.10
 
+  max_candidates: 5                      # pass up to top 5 candidates per note
+  cand_min_score: 0.70                   # only include candidates with rerank_score > 0.70
+
 export:
   batch_size: 400
-  cleanup_intermediates: true
+  cleanup_intermediates: false           # keep reranked_long.csv so you can re-tune without a ~2 hr rerank

@@ -1,11 +1,16 @@
+import argparse
 import json
 import re
 import urllib.request
 from pathlib import Path
 import pandas as pd
 
+ap = argparse.ArgumentParser(description="Push matched in-house cards to AnKing Lecture Notes.")
+ap.add_argument("--run", required=True, help="Run name under data/runs/")
+args = ap.parse_args()
+
 ROOT = Path(__file__).resolve().parent.parent
-RUN_NAME = "yield1"
+RUN_NAME = args.run
 CSV_PATH = ROOT / f"data/runs/{RUN_NAME}/coverage_judged.csv"
 ANKI_URL = "http://localhost:8765"
 

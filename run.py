@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from stages import embed, export, judge, match, rerank, tune
+from stages import DEFAULT_CONFIG, embed, export, judge, match, rerank, tune
 
 
 def load_config(path):
@@ -23,7 +23,7 @@ def load_config(path):
 
 def main():
     ap = argparse.ArgumentParser(description="AnKing vs in-house Anki matcher")
-    ap.add_argument("--config", default="config.yaml", help="Path to YAML config")
+    ap.add_argument("--config", default=DEFAULT_CONFIG, help="Path to YAML config")
     ap.add_argument(
         "--step",
         choices=["all", "embed", "match", "rerank", "judge", "export", "tune"],
@@ -36,7 +36,7 @@ def main():
 
     cfg = load_config(args.config)
     data_dir = Path(cfg["data_dir"])
-    cache_dir = Path(cfg.get("cache_dir", data_dir / "cache"))
+    cache_dir = Path(cfg["cache_dir"])
     run_dir = data_dir / "runs" / cfg["run_name"]
 
     for d in (cache_dir, run_dir):

@@ -12,11 +12,11 @@ STOP = set(
 CHUNK = 2048
 
 
-def has_any(tags, terms):
+def has_all(tags, terms):
     if not terms:
         return True
     t = tags.lower()
-    return any(x.lower() in t for x in terms)
+    return all(x.lower() in t for x in terms)
 
 
 def get_yield(tags, pattern):
@@ -78,13 +78,13 @@ def run(cfg, cache_dir, run_dir):
     a["yield"] = a["tags"].map(lambda t: get_yield(t, mc["yield_regex"]))
 
     # ---- filter -------------------------------------------------------------
-    a_mask = a["tags"].map(lambda t: has_any(t, mc["anking_tags_any"])).values
+    a_mask = a["tags"].map(lambda t: has_all(t, mc["anking_tags_all"])).values
     if mc["max_yield"] is not None:
         ok = (a["yield"] <= mc["max_yield"]).values
         if mc["include_no_yield"]:
             ok |= a["yield"].isna().values
         a_mask &= ok
-    h_mask = h["tags"].map(lambda t: has_any(t, mc["inhouse_tags_any"])).values
+    h_mask = h["tags"].map(lambda t: has_all(t, mc["inhouse_tags_any"])).values
 
     a_sub, ae_sub = a[a_mask].reset_index(drop=True), ae[a_mask]
     h_sub, he_sub = h[h_mask].reset_index(drop=True), he[h_mask]

@@ -1,5 +1,7 @@
 """Stage 2: rerank Top-K candidates with a cross-encoder and rebuild coverage."""
 
+import gc
+
 import numpy as np
 import pandas as pd
 
@@ -40,10 +42,18 @@ def run(cfg, run_dir):
     )
     candidates["rerank_score"] = sigmoid(logits).astype(np.float32)
 
+    del model
+    gc.collect()
+    import torch
+    if torch.backends.mps.is_available():
+        torch.mps.empty_cache()
+
     candidates = candidates.sort_values(
         ["anking_note_id", "rerank_score"], ascending=[True, False]
     ).reset_index(drop=True)
     candidates["rerank_rank"] = candidates.groupby("anking_note_id").cumcount() + 1
+    candidates.to_csv(run_dir / "reranked_long.csv", index=False)
+    print(f"Wrote reranked_long.csv ({len(candidates)} pairs)")
 
     # Merge best reranked candidate back onto all Stage 1 notes.
     top_rr = candidates[candidates["rerank_rank"] == 1].drop(columns=["rerank_rank"])

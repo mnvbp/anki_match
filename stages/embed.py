@@ -1,5 +1,6 @@
 """Stage 1: extract notes from .apkg files, clean text, and embed (caching AnKing globally)."""
 
+import gc
 import html
 import json
 import re
@@ -119,8 +120,6 @@ def encode_texts(texts, model, batch_size):
     )
 
 
-import shutil
-
 def run(cfg, cache_dir, force=False):
     ec = cfg["embed"]
     anking_csv, anking_npy = cache_dir / "anking_notes.csv", cache_dir / "anking_emb.npy"
@@ -129,6 +128,7 @@ def run(cfg, cache_dir, force=False):
     need_anking = force or not (anking_csv.exists() and anking_npy.exists())
     need_inhouse = force or not (inhouse_csv.exists() and inhouse_npy.exists())
 
+    model = None
     if need_anking or need_inhouse:
         print(f"Loading model {ec['model']}...")
         from sentence_transformers import SentenceTransformer
@@ -152,3 +152,10 @@ def run(cfg, cache_dir, force=False):
         np.save(inhouse_npy, inhouse_emb)
     else:
         print(f"Using cached in-house embeddings in {cache_dir}")
+
+    if model is not None:
+        del model
+        gc.collect()
+        import torch
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
