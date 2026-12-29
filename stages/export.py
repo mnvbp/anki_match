@@ -1,10 +1,8 @@
 """Stage 4: export bucket CSVs, generate Anki Browse nid queries, and clean up intermediates."""
 
-import sys
 from pathlib import Path
 
 import pandas as pd
-import yaml
 
 INTERMEDIATE_FILES = [
     #"matches_long.csv",
@@ -109,9 +107,3 @@ def run(cfg: dict, run_dir: Path, keep_intermediates: bool = False):
                 removed += 1
         if removed:
             print(f"Cleaned up {removed} intermediate files")
-
-
-if __name__ == "__main__":
-    cfg = yaml.safe_load(open("config.yaml", "r", encoding="utf-8"))
-    target_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(cfg["data_dir"]) / "runs" / cfg["run_name"]
-    run(cfg, target_dir)

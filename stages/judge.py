@@ -1,13 +1,11 @@
 """Stage 3: Local Ollama LLM-as-a-Judge (multi-candidate, study-ready 3-way)."""
 
-import argparse
 import json
 import re
 from pathlib import Path
 
 import httpx
 import pandas as pd
-import yaml
 from tqdm import tqdm
 
 SYSTEM_PROMPT = """You are evaluating whether a medical student's existing in-house flashcards make them ready to study a target AnKing Step 1 card.
@@ -324,15 +322,3 @@ def run(cfg: dict, run_dir: Path, force: bool = False):
     print(f"Purged covered FPs: {purged} | Rescued FNs: {rescued} | Downgraded by overlap guard: {guarded}")
     print("\nFinal bucket counts:")
     print(df["bucket"].value_counts())
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Run Stage 3 LLM judge standalone.")
-    parser.add_argument("--config", required=True, help="Path to YAML config (e.g. configs/yield1.yaml)")
-    parser.add_argument("--run-dir", default=None, help="Optional override for run directory")
-    parser.add_argument("--force", action="store_true", help="Ignore existing judge_cache.jsonl")
-    args = parser.parse_args()
-
-    cfg = yaml.safe_load(open(args.config, "r", encoding="utf-8"))
-    target_dir = Path(args.run_dir) if args.run_dir else Path(cfg["data_dir"]) / "runs" / cfg["run_name"]
-    run(cfg, target_dir, force=args.force)
