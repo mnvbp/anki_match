@@ -1,3 +1,5 @@
+"""NiceGUI web dashboard for running pipeline stages, exploring matches, and syncing with AnkiConnect."""
+
 import asyncio
 import json
 import sys
@@ -19,18 +21,21 @@ active_proc: asyncio.subprocess.Process | None = None
 
 
 def list_configs() -> list[str]:
+    """Return sorted relative paths to YAML configs under configs/."""
     if not CONFIGS_DIR.exists():
         return []
     return sorted(str(p.relative_to(ROOT)) for p in CONFIGS_DIR.glob("*.yaml"))
 
 
 def list_runs() -> list[str]:
+    """Return sorted run directory names under data/runs/."""
     if not RUNS_DIR.exists():
         return []
     return sorted(p.name for p in RUNS_DIR.iterdir() if p.is_dir())
 
 
 def check_url(url: str, timeout: float = 1.5) -> bool:
+    """Return True if a GET request to url succeeds within timeout."""
     try:
         with urllib.request.urlopen(url, timeout=timeout):
             return True
@@ -39,6 +44,7 @@ def check_url(url: str, timeout: float = 1.5) -> bool:
 
 
 def anki_request(action: str, **params):
+    """Send a JSON-RPC request to AnkiConnect and return its result."""
     payload = json.dumps({"action": action, "version": 6, "params": params}).encode()
     req = urllib.request.Request(
         ANKI_URL, data=payload, headers={"Content-Type": "application/json"}
@@ -52,6 +58,7 @@ def anki_request(action: str, **params):
 
 @ui.page("/")
 def index():
+    """Render the main three-tab NiceGUI control panel."""
     ui.page_title("Anki Match Control Panel")
 
     # --- Header & Service Status ---
@@ -74,6 +81,7 @@ def index():
 
     # --- Shared Subprocess Runner ---
     async def run_cmd(cmd: list[str], on_done=None):
+        """Stream a subprocess to the live log box and run an optional callback on success."""
         global active_proc
         if active_proc is not None and active_proc.returncode is None:
             ui.notify("A job is already running. Stop it first.", type="warning")
@@ -110,6 +118,7 @@ def index():
             stop_btn.disable()
 
     def stop_cmd():
+        """Terminate the currently running subprocess, if any."""
         global active_proc
         if active_proc is not None and active_proc.returncode is None:
             active_proc.terminate()
@@ -224,6 +233,7 @@ def index():
             ).classes("w-full h-96")
 
             def load_run_data():
+                """Load block breakdown and filtered judged matches for the selected run."""
                 rname = run_select.value
                 if not rname:
                     return
@@ -306,6 +316,7 @@ def index():
                     ui.label(value).classes(f"text-2xl font-bold text-{color}-700")
 
             async def load_anki_stats():
+                """Query AnkiConnect for card study status and flags for the run tag."""
                 stats_row.clear()
                 rtag = (anki_run_input.value or "").strip()
                 if not rtag:

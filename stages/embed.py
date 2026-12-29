@@ -1,4 +1,4 @@
-"""Stage 1: extract notes from .apkg files, clean text, and embed (caching AnKing globally)."""
+"""Embed stage: extract notes from .apkg files, clean text, and cache embeddings globally."""
 
 import gc
 import html
@@ -84,6 +84,7 @@ def load_deck(apkg_path, fields=None):
 
 
 def clean(text):
+    """Strip cloze syntax, HTML tags, sound refs, and image-credit artifacts."""
     prev = None
     while prev != text:
         prev = text
@@ -101,6 +102,7 @@ def clean(text):
 
 
 def prepare(df, min_chars):
+    """Clean note text and drop near-empty or image-acknowledgement notes."""
     df = df.copy()
     df["text"] = df["raw"].map(clean)
     before = len(df)
@@ -111,6 +113,7 @@ def prepare(df, min_chars):
 
 
 def encode_texts(texts, model, batch_size):
+    """Encode texts into L2-normalized embedding vectors."""
     return model.encode(
         texts,
         batch_size=batch_size,
@@ -121,6 +124,7 @@ def encode_texts(texts, model, batch_size):
 
 
 def run(cfg, cache_dir, force=False):
+    """Load or compute and cache embeddings for AnKing and in-house decks."""
     ec = cfg["embed"]
     anking_csv, anking_npy = cache_dir / "anking_notes.csv", cache_dir / "anking_emb.npy"
     inhouse_csv, inhouse_npy = cache_dir / "inhouse_notes.csv", cache_dir / "inhouse_emb.npy"

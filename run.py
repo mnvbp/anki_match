@@ -17,11 +17,13 @@ from stages import DEFAULT_CONFIG, embed, export, judge, match, rerank, tune
 
 
 def load_config(path):
+    """Load and parse a YAML configuration file."""
     with open(path, "r", encoding="utf-8") as f:
         return yaml.safe_load(f)
 
 
 def main():
+    """Parse CLI arguments and execute the requested pipeline stage(s)."""
     ap = argparse.ArgumentParser(description="AnKing vs in-house Anki matcher")
     ap.add_argument("--config", default=DEFAULT_CONFIG, help="Path to YAML config")
     ap.add_argument(

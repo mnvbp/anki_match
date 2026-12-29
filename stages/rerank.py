@@ -1,4 +1,4 @@
-"""Stage 2: rerank Top-K candidates with a cross-encoder and rebuild coverage."""
+"""Rerank stage: score Top-K candidates with a cross-encoder and assign initial buckets."""
 
 import gc
 
@@ -7,10 +7,12 @@ import pandas as pd
 
 
 def sigmoid(x):
+    """Compute numerically stable sigmoid probabilities from logits."""
     return 1.0 / (1.0 + np.exp(-np.clip(x, -20, 20)))
 
 
 def run(cfg, run_dir):
+    """Rerank Stage 1 candidates with a cross-encoder, bucket notes, and export a review sample."""
     rc = cfg["rerank"]
 
     if not rc["enabled"]:

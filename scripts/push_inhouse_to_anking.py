@@ -1,3 +1,5 @@
+"""Inject matched in-house card HTML and judge reasoning into AnKing Lecture Notes via AnkiConnect."""
+
 import argparse
 import json
 import re
@@ -19,6 +21,7 @@ END_MARKER = "<!-- inhouse-match-end -->"
 
 
 def anki(action, **params):
+    """Send a JSON-RPC request to AnkiConnect and return its result."""
     payload = json.dumps({"action": action, "version": 6, "params": params}).encode()
     req = urllib.request.Request(ANKI_URL, data=payload, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req) as resp:
@@ -29,6 +32,7 @@ def anki(action, **params):
 
 
 def strip_cloze(html: str) -> str:
+    """Convert Anki cloze deletions into bold HTML text."""
     return re.sub(r"\{\{c\d+::(.*?)(?:::(.*?))?\}\}", r"<b>\1</b>", html)
 
 

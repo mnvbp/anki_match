@@ -1,4 +1,4 @@
-"""Stage 4: export bucket CSVs, generate Anki Browse nid queries, and clean up intermediates."""
+"""Export stage: write bucket CSVs, Anki Browse nid queries, tag summary, and clean up intermediates."""
 
 from pathlib import Path
 
@@ -15,6 +15,7 @@ BUCKET_FILES = {
 }
 
 def write_tag_summary(df: pd.DataFrame, out_path: Path, prefix: str, depth: int):
+    """Pivot bucket counts by AnKing tag prefix truncated to depth and write to CSV."""
     tag_rows = []
     for tags, b in zip(df["anking_tags"].fillna(""), df["bucket"]):
         seen = set()
@@ -38,6 +39,7 @@ def write_tag_summary(df: pd.DataFrame, out_path: Path, prefix: str, depth: int)
     print(f"Wrote {out_path.name} ({len(summary)} tags)")
 
 def run(cfg: dict, run_dir: Path, keep_intermediates: bool = False):
+    """Write per-bucket CSVs, batched Anki nid: queries, tag summary, and optionally clean intermediates."""
     ec = cfg["export"]
     rc = cfg["rerank"]
     mc = cfg["match"]

@@ -1,4 +1,4 @@
-"""Stage 3: Local Ollama LLM-as-a-Judge (multi-candidate, study-ready 3-way)."""
+"""Judge stage: verify borderline matches with a local Ollama LLM (multi-candidate, 3-way)."""
 
 import json
 import re
@@ -30,6 +30,7 @@ VALID_LABELS = {"covered", "partial", "none"}
 
 
 def build_user_prompt(anking_text: str, candidates: list[dict]) -> str:
+    """Format an AnKing note and its ranked in-house candidates into a judge prompt."""
     blocks = []
     for c in candidates:
         tags_line = f"\nTags: {c['tags']}" if c["tags"] else ""
@@ -45,6 +46,7 @@ def build_user_prompt(anking_text: str, candidates: list[dict]) -> str:
 
 
 def _parse_json_response(content: str) -> dict:
+    """Extract and parse a JSON object from an LLM response, stripping code fences if present."""
     text = content.strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
@@ -67,6 +69,7 @@ def call_ollama(
     think: bool | str = False,
     retries: int = 1,
 ) -> dict:
+    """Query the local Ollama chat endpoint with retries and return the parsed JSON verdict."""
     payload = {
         "model": model,
         "stream": False,
@@ -98,6 +101,7 @@ def call_ollama(
 
 
 def load_cache(cache_path: Path, expected_key: str) -> dict[int, dict]:
+    """Load cached judge verdicts matching expected_key from a JSONL file."""
     cache = {}
     if not cache_path.exists():
         return cache
@@ -121,6 +125,7 @@ def build_candidate_map(
     max_candidates: int,
     cand_min_score: float,
 ) -> dict[int, list[dict]]:
+    """Load up to max_candidates reranked pairs per note ID above cand_min_score."""
     ldf = pd.read_csv(long_path)
     inhouse_col = "inhouse_text" if "inhouse_text" in ldf.columns else "inhouse"
     tags_col = "inhouse_tags" if "inhouse_tags" in ldf.columns else None
@@ -151,6 +156,7 @@ def build_candidate_map(
 
 
 def run(cfg: dict, run_dir: Path, force: bool = False):
+    """Auto-accept high-confidence matches, judge borderline notes via Ollama, and write coverage_judged.csv."""
     jc = cfg["judge"]
     if not jc["enabled"]:
         print("Stage 3 judge disabled in config. Skipping.")

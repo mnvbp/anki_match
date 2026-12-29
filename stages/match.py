@@ -1,4 +1,4 @@
-"""Stage 2: filter by tag/yield, find Top-K candidates, score overlap, and bucket."""
+"""Match stage: filter notes by tag/yield, find Top-K candidates, and score term overlap."""
 
 import re
 
@@ -13,6 +13,7 @@ CHUNK = 2048
 
 
 def has_all(tags, terms):
+    """Return True if all terms appear in tags (case-insensitive)."""
     if not terms:
         return True
     t = tags.lower()
@@ -20,17 +21,20 @@ def has_all(tags, terms):
 
 
 def get_yield(tags, pattern):
+    """Extract integer yield rating from tags using regex, or NaN if absent."""
     m = re.search(pattern, tags, flags=re.I)
     return int(m.group(1)) if m else np.nan
 
 
 def extract_terms(s):
+    """Extract normalized content words (4+ chars, excluding stopwords and UUIDs)."""
     s = re.sub(r"(Photo credit|Image licensed).*", "", str(s))
     s = re.sub(r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", " ", s)
     return {w for w in re.findall(r"[a-z0-9\-']{4,}", s.lower()) if w not in STOP}
 
 
 def term_overlap(anking_text, inhouse_text):
+    """Compute fraction of AnKing terms present in the in-house text."""
     t = extract_terms(anking_text)
     return len(t & extract_terms(inhouse_text)) / len(t) if t else 0.0
 
@@ -50,6 +54,7 @@ def top_k_matches(anking_emb, inhouse_emb, k):
 
 
 def keyword_scores(anking_text, inhouse_text, idx):
+    """Compute TF-IDF cosine similarity for each (AnKing, candidate) pair in idx."""
     corpus = list(anking_text) + list(inhouse_text)
     vec = TfidfVectorizer(
         sublinear_tf=True,
@@ -66,6 +71,7 @@ def keyword_scores(anking_text, inhouse_text, idx):
     return out
 
 def run(cfg, cache_dir, run_dir):
+    """Filter decks, retrieve Top-K matches, blend optional TF-IDF scores, and write matches_long.csv."""
     mc = cfg["match"]
 
     a = pd.read_csv(cache_dir / "anking_notes.csv")

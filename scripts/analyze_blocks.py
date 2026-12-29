@@ -1,3 +1,5 @@
+"""Analyze AnKing coverage by #FirstAid block and subject, writing summary CSVs."""
+
 import argparse
 import re
 from pathlib import Path

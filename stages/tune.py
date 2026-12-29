@@ -1,8 +1,8 @@
-"""Stage 4: grid search thresholds on a hand-labeled CSV to hit target precision.
+"""Tune stage: grid search thresholds on a hand-labeled CSV to hit target precision.
 
 Can be called from run.py via run(cfg, run_dir) or executed standalone:
     python stages/tune.py path/to/review_pairs_reranked_labeled.csv
-    python stages/tune.py --run-dir outputs/msk1 --min-precision 0.90
+    python stages/tune.py --run-dir data/runs/yield1 --min-precision 0.90
 """
 
 import argparse
@@ -25,6 +25,7 @@ LABEL_MAP = {
 
 
 def tune_df(df, score_col=None, positive_labels=("same", "partial"), min_precision=0.90):
+    """Grid search score and term-overlap thresholds and print precision/recall and score bands."""
     df = df.copy()
     df["label"] = (
         df["label"]
@@ -70,6 +71,7 @@ def tune_df(df, score_col=None, positive_labels=("same", "partial"), min_precisi
 
 
 def run(cfg, run_dir):
+    """Load the configured labeled CSV and run threshold tuning."""
     tc = cfg["tune"]
     path = Path(tc["labeled_csv"])
     if not path.exists():
@@ -88,6 +90,7 @@ def run(cfg, run_dir):
 
 
 def main():
+    """CLI entry point for standalone threshold tuning."""
     parser = argparse.ArgumentParser(description="Grid search thresholds on a labeled CSV.")
     parser.add_argument("csv", nargs="?", help="Path to labeled CSV (overrides config.yaml)")
     parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to config.yaml")

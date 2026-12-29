@@ -169,6 +169,7 @@ def format_batches(nids: list[int], batch_size: int) -> list[str]:
 
 
 def main() -> None:
+    """Extract subdecks, merge with matched pairs, and write per-lecture summaries and nid queries."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     print(f"Extracting in-house subdecks from {APKG_PATH}...")

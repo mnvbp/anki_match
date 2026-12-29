@@ -1,3 +1,5 @@
+"""Pull Anki review outcomes (studied, unseen, suspended, flags) via AnkiConnect into CSV and judge_cache.jsonl."""
+
 import argparse
 import json
 import urllib.request
@@ -12,13 +14,14 @@ ROOT = Path(__file__).resolve().parent.parent
 RUN_NAME = args.run
 RUN_DIR = ROOT / f"data/runs/{RUN_NAME}"
 JUDGED_CSV = RUN_DIR / "coverage_judged.csv"
-OUT_CSV = RUN_DIR / "coverage_judged_feedback.csv"  # or "coverage_judged_feedback.csv"
+OUT_CSV = RUN_DIR / "coverage_judged_feedback.csv"
 ANKI_URL = "http://localhost:8765"
 
 FLAG_NAMES = {1: "red", 2: "orange", 3: "green", 4: "blue", 5: "pink", 6: "turquoise", 7: "purple"}
 
 
 def anki(action, **params):
+    """Send a JSON-RPC request to AnkiConnect and return its result."""
     payload = json.dumps({"action": action, "version": 6, "params": params}).encode()
     req = urllib.request.Request(ANKI_URL, data=payload, headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req) as resp:
