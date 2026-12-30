@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import os
+import tempfile
 import urllib.request
 from pathlib import Path
 import pandas as pd
@@ -24,7 +26,7 @@ def anki(action, **params):
     """Send a JSON-RPC request to AnkiConnect and return its result."""
     payload = json.dumps({"action": action, "version": 6, "params": params}).encode()
     req = urllib.request.Request(ANKI_URL, data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         res = json.loads(resp.read().decode())
     if res.get("error"):
         raise RuntimeError(res["error"])
@@ -83,7 +85,7 @@ fb_lookup = fb.set_index("anking_note_id").to_dict(orient="index")
 
 if CACHE_JSONL.exists():
     updated_lines = []
-    with open(CACHE_JSONL, "r") as f:
+    with open(CACHE_JSONL, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -96,6 +98,14 @@ if CACHE_JSONL.exists():
             if nid is not None and int(nid) in fb_lookup:
                 rec.update(fb_lookup[int(nid)])
             updated_lines.append(json.dumps(rec))
-    with open(CACHE_JSONL, "w") as f:
-        f.write("\n".join(updated_lines) + "\n")
+    fd, tmp_name = tempfile.mkstemp(dir=RUN_DIR, prefix="judge_cache_", suffix=".jsonl.tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            if updated_lines:
+                f.write("\n".join(updated_lines) + "\n")
+        os.replace(tmp_name, CACHE_JSONL)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
     print(f"Updated {CACHE_JSONL} with study feedback.")

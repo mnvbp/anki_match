@@ -20,6 +20,14 @@ def has_all(tags, terms):
     return all(x.lower() in t for x in terms)
 
 
+def has_any(tags, terms):
+    """Return True if any term appears in tags (case-insensitive), or if terms is empty."""
+    if not terms:
+        return True
+    t = tags.lower()
+    return any(x.lower() in t for x in terms)
+
+
 def get_yield(tags, pattern):
     """Extract integer yield rating from tags using regex, or NaN if absent."""
     m = re.search(pattern, tags, flags=re.I)
@@ -90,7 +98,7 @@ def run(cfg, cache_dir, run_dir):
         if mc["include_no_yield"]:
             ok |= a["yield"].isna().values
         a_mask &= ok
-    h_mask = h["tags"].map(lambda t: has_all(t, mc["inhouse_tags_any"])).values
+    h_mask = h["tags"].map(lambda t: has_any(t, mc["inhouse_tags_any"])).values
 
     a_sub, ae_sub = a[a_mask].reset_index(drop=True), ae[a_mask]
     h_sub, he_sub = h[h_mask].reset_index(drop=True), he[h_mask]

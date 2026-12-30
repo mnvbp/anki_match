@@ -123,14 +123,42 @@ def encode_texts(texts, model, batch_size):
     )
 
 
+def _cache_meta(apkg_path, ec, fields):
+    """Build a metadata dict describing the inputs that produced an embedding cache."""
+    p = Path(apkg_path)
+    return {
+        "model": ec["model"],
+        "max_seq_length": ec["max_seq_length"],
+        "min_chars": ec["min_chars"],
+        "fields": list(fields),
+        "apkg": str(apkg_path),
+        "apkg_mtime": p.stat().st_mtime if p.exists() else None,
+    }
+
+
+def _is_cache_valid(csv_path, npy_path, meta_path, expected_meta):
+    """Return True if cached CSV, embeddings, and metadata exist and match expected_meta."""
+    if not (csv_path.exists() and npy_path.exists() and meta_path.exists()):
+        return False
+    try:
+        return json.loads(meta_path.read_text(encoding="utf-8")) == expected_meta
+    except (OSError, json.JSONDecodeError):
+        return False
+
+
 def run(cfg, cache_dir, force=False):
     """Load or compute and cache embeddings for AnKing and in-house decks."""
     ec = cfg["embed"]
     anking_csv, anking_npy = cache_dir / "anking_notes.csv", cache_dir / "anking_emb.npy"
     inhouse_csv, inhouse_npy = cache_dir / "inhouse_notes.csv", cache_dir / "inhouse_emb.npy"
+    anking_meta_path = cache_dir / "anking_meta.json"
+    inhouse_meta_path = cache_dir / "inhouse_meta.json"
 
-    need_anking = force or not (anking_csv.exists() and anking_npy.exists())
-    need_inhouse = force or not (inhouse_csv.exists() and inhouse_npy.exists())
+    anking_meta = _cache_meta(cfg["anking_apkg"], ec, ec["anking_fields"])
+    inhouse_meta = _cache_meta(cfg["inhouse_apkg"], ec, ec["inhouse_fields"])
+
+    need_anking = force or not _is_cache_valid(anking_csv, anking_npy, anking_meta_path, anking_meta)
+    need_inhouse = force or not _is_cache_valid(inhouse_csv, inhouse_npy, inhouse_meta_path, inhouse_meta)
 
     model = None
     if need_anking or need_inhouse:
@@ -145,6 +173,7 @@ def run(cfg, cache_dir, force=False):
         anking_emb = encode_texts(anking["text"].tolist(), model, ec["batch_size"])
         anking.to_csv(anking_csv, index=False)
         np.save(anking_npy, anking_emb)
+        anking_meta_path.write_text(json.dumps(anking_meta, indent=2), encoding="utf-8")
     else:
         print(f"Using cached AnKing embeddings in {cache_dir}")
 
@@ -154,6 +183,7 @@ def run(cfg, cache_dir, force=False):
         inhouse_emb = encode_texts(inhouse["text"].tolist(), model, ec["batch_size"])
         inhouse.to_csv(inhouse_csv, index=False)
         np.save(inhouse_npy, inhouse_emb)
+        inhouse_meta_path.write_text(json.dumps(inhouse_meta, indent=2), encoding="utf-8")
     else:
         print(f"Using cached in-house embeddings in {cache_dir}")
 

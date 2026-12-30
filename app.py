@@ -80,6 +80,13 @@ def index():
             ui.button(icon="refresh", on_click=refresh_status).props("flat round color=white size=sm")
 
     # --- Shared Subprocess Runner ---
+    def _safe_ui(fn, *args, **kwargs):
+        """Invoke a NiceGUI element method, ignoring RuntimeError if the client disconnected."""
+        try:
+            fn(*args, **kwargs)
+        except RuntimeError:
+            pass
+
     async def run_cmd(cmd: list[str], on_done=None):
         """Stream a subprocess to the live log box and run an optional callback on success."""
         global active_proc
@@ -87,8 +94,8 @@ def index():
             ui.notify("A job is already running. Stop it first.", type="warning")
             return
 
-        log_box.push(f"\n$ {' '.join(cmd)}")
-        stop_btn.enable()
+        _safe_ui(log_box.push, f"\n$ {' '.join(cmd)}")
+        _safe_ui(stop_btn.enable)
         try:
             active_proc = await asyncio.create_subprocess_exec(
                 *cmd,
@@ -101,21 +108,22 @@ def index():
                 line = await active_proc.stdout.readline()
                 if not line:
                     break
-                log_box.push(line.decode(errors="replace").rstrip())
+                _safe_ui(log_box.push, line.decode(errors="replace").rstrip())
             code = await active_proc.wait()
-            log_box.push(f"--- Finished (exit code {code}) ---")
-            ui.notify(
+            _safe_ui(log_box.push, f"--- Finished (exit code {code}) ---")
+            _safe_ui(
+                ui.notify,
                 "Job completed" if code == 0 else f"Job exited with code {code}",
                 type="positive" if code == 0 else "negative",
             )
             if code == 0 and on_done:
-                on_done()
+                _safe_ui(on_done)
         except Exception as e:
-            log_box.push(f"[ERROR] {e}")
-            ui.notify(f"Error: {e}", type="negative")
+            _safe_ui(log_box.push, f"[ERROR] {e}")
+            _safe_ui(ui.notify, f"Error: {e}", type="negative")
         finally:
             active_proc = None
-            stop_btn.disable()
+            _safe_ui(stop_btn.disable)
 
     def stop_cmd():
         """Terminate the currently running subprocess, if any."""
@@ -368,4 +376,4 @@ def index():
     ui.timer(0.3, load_run_data, once=True)
 
 
-ui.run(title="Anki Match", port=8080, reload=False)
+ui.run(title="Anki Match", host="127.0.0.1", port=8080, reload=False)

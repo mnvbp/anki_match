@@ -224,6 +224,10 @@ def main() -> None:
             txt_lines.append(f"{prefix}{query}")
         txt_lines.append("")
 
+    if not summary_rows:
+        print("No matching lecture pairs found after filtering; nothing to export.")
+        return
+
     summary_df = pd.DataFrame(summary_rows).sort_values("anking_notes", ascending=False)
     summary_csv = OUT_DIR / "lecture_summary.csv"
     summary_df.to_csv(summary_csv, index=False)

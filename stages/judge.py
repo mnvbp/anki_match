@@ -146,7 +146,9 @@ def build_candidate_map(
         cand_map.setdefault(nid, []).append(
             {
                 "rank": int(row.rerank_rank),
+                "inhouse_note_id": int(row.inhouse_note_id),
                 "score": float(row.rerank_score),
+                "stage1_score": float(row.score),
                 "overlap": float(row.term_overlap),
                 "text": str(getattr(row, inhouse_col)),
                 "tags": str(tag_val).strip() if tag_val is not None and pd.notna(tag_val) else "",
@@ -200,10 +202,11 @@ def run(cfg: dict, run_dir: Path, force: bool = False):
     pending = to_judge[~to_judge["anking_note_id"].astype(int).isin(cache)]
 
     judge_ids = set(pending["anking_note_id"].astype(int).tolist())
-    if judge_ids:
-        if not long_src.exists():
-            raise FileNotFoundError(f"Missing {long_src}; re-run rerank stage to generate candidate list.")
-        cand_map = build_candidate_map(long_src, judge_ids, max_candidates, cand_min_score)
+    to_judge_ids = set(to_judge["anking_note_id"].astype(int).tolist())
+    if judge_ids and not long_src.exists():
+        raise FileNotFoundError(f"Missing {long_src}; re-run rerank stage to generate candidate list.")
+    if to_judge_ids and long_src.exists():
+        cand_map = build_candidate_map(long_src, to_judge_ids, max_candidates, cand_min_score)
     else:
         cand_map = {}
 
@@ -249,9 +252,10 @@ def run(cfg: dict, run_dir: Path, force: bool = False):
                         print(f"\n[WARN] nid={nid} invalid label: {label}")
                         continue
 
-                    sup_ranks = res.get("supporting_ranks", [1])
-                    if not isinstance(sup_ranks, list):
-                        sup_ranks = [1]
+                    raw_ranks = res.get("supporting_ranks", [1])
+                    if not isinstance(raw_ranks, list):
+                        raw_ranks = [1]
+                    sup_ranks = [int(r) for r in raw_ranks if str(r).strip().isdigit()] or [1]
                     sup_overlaps = [c["overlap"] for c in candidates if c["rank"] in sup_ranks]
                     max_sup_overlap = max(sup_overlaps) if sup_overlaps else float(row["term_overlap"])
 
@@ -285,11 +289,27 @@ def run(cfg: dict, run_dir: Path, force: bool = False):
             rec = cache[nid]
             lbl = rec["label"]
             r = rec["reason"]
-            ranks_str = ",".join(str(x) for x in rec.get("supporting_ranks", [1]))
+            raw_ranks = rec.get("supporting_ranks", [1])
+            sup_ranks = [int(r) for r in raw_ranks if str(r).strip().isdigit()] if isinstance(raw_ranks, list) else [1]
+            if not sup_ranks:
+                sup_ranks = [1]
+            ranks_str = ",".join(str(x) for x in sup_ranks)
             sup_overlap = float(rec.get("max_support_overlap", row["term_overlap"]))
 
+            if lbl in ("covered", "partial") and min(sup_ranks) != 1:
+                primary_rank = min(sup_ranks)
+                match_cand = next((c for c in cand_map.get(nid, []) if c["rank"] == primary_rank), None)
+                if match_cand:
+                    df.at[idx, "inhouse_note_id"] = match_cand["inhouse_note_id"]
+                    df.at[idx, inhouse_col] = match_cand["text"]
+                    df.at[idx, "rerank_score"] = match_cand["score"]
+                    df.at[idx, "term_overlap"] = match_cand["overlap"]
+                    df.at[idx, "score"] = match_cand["stage1_score"]
+                    if tags_col:
+                        df.at[idx, tags_col] = match_cand["tags"]
+
             if lbl == "covered":
-                if row["rerank_score"] < guard_below and sup_overlap < guard_overlap:
+                if df.at[idx, "rerank_score"] < guard_below and sup_overlap < guard_overlap:
                     verdicts.append("downgraded_low_overlap")
                     reasons.append(f"[overlap<{guard_overlap}] {r}")
                     new_buckets.append("partial")

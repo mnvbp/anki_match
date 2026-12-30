@@ -1,6 +1,7 @@
 """Inject matched in-house card HTML and judge reasoning into AnKing Lecture Notes via AnkiConnect."""
 
 import argparse
+import html
 import json
 import re
 import urllib.request
@@ -24,7 +25,7 @@ def anki(action, **params):
     """Send a JSON-RPC request to AnkiConnect and return its result."""
     payload = json.dumps({"action": action, "version": 6, "params": params}).encode()
     req = urllib.request.Request(ANKI_URL, data=payload, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         res = json.loads(resp.read().decode())
     if res.get("error"):
         raise RuntimeError(res["error"])
@@ -50,7 +51,7 @@ ak_notes = {n["noteId"]: n for n in anki("notesInfo", notes=ak_ids)}
 ih_notes = {n["noteId"]: n for n in anki("notesInfo", notes=ih_ids)}
 
 tagged_by_bucket = {"covered": [], "partial": []}
-updated = 0
+update_actions = []
 
 for row in df.itertuples():
     ak = ak_notes.get(int(row.anking_note_id))
@@ -60,7 +61,7 @@ for row in df.itertuples():
 
     bucket = getattr(row, bucket_col)
     reason = getattr(row, reason_col, "")
-    reason = "" if pd.isna(reason) else str(reason).strip()
+    reason = "" if pd.isna(reason) else html.escape(str(reason).strip())
 
     ih_html = "<br><br>".join(
         strip_cloze(f["value"]) for f in ih["fields"].values() if f["value"].strip()
@@ -80,19 +81,25 @@ for row in df.itertuples():
     if START_MARKER in existing and END_MARKER in existing:
         new_val = re.sub(
             rf"{re.escape(START_MARKER)}.*?{re.escape(END_MARKER)}",
-            block,
+            lambda _: block,
             existing,
             flags=re.DOTALL,
         )
     else:
         new_val = f"{existing}<br>{block}" if existing.strip() else block
 
-    anki("updateNoteFields", note={"id": ak["noteId"], "fields": {"Lecture Notes": new_val}})
+    update_actions.append({
+        "action": "updateNoteFields",
+        "params": {"note": {"id": ak["noteId"], "fields": {"Lecture Notes": new_val}}},
+    })
     tagged_by_bucket[bucket].append(ak["noteId"])
-    updated += 1
+
+BATCH_SIZE = 100
+for i in range(0, len(update_actions), BATCH_SIZE):
+    anki("multi", actions=update_actions[i : i + BATCH_SIZE])
 
 for bucket, nids in tagged_by_bucket.items():
     if nids:
         anki("addTags", notes=nids, tags=f"inhouse_match::{RUN_NAME}::{bucket}")
 
-print(f"Updated and tagged {updated} AnKing notes.")
+print(f"Updated and tagged {len(update_actions)} AnKing notes.")

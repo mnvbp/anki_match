@@ -12,7 +12,10 @@ import numpy as np
 import pandas as pd
 import yaml
 
-from stages import DEFAULT_CONFIG
+try:
+    from stages import DEFAULT_CONFIG
+except ImportError:
+    DEFAULT_CONFIG = "configs/config.yaml"
 
 
 LABEL_MAP = {
@@ -99,7 +102,11 @@ def main():
     parser.add_argument("--min-precision", type=float, default=None, help="Target minimum precision")
     args = parser.parse_args()
 
-    cfg = yaml.safe_load(open(args.config)) if Path(args.config).exists() else {}
+    if Path(args.config).exists():
+        with open(args.config, "r", encoding="utf-8") as f:
+            cfg = yaml.safe_load(f) or {}
+    else:
+        cfg = {}
     tc = cfg.get("tune", {})
 
     if args.csv:

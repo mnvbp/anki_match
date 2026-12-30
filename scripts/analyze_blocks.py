@@ -38,6 +38,10 @@ for _, r in df.iterrows():
                 "subject": subject,
             })
 
+if not rows:
+    print("No #AK_Step1_v12::#FirstAid:: tags found; skipping block coverage analysis.")
+    raise SystemExit(0)
+
 tag_df = pd.DataFrame(rows)
 
 # 1. Block-level coverage

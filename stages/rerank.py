@@ -61,7 +61,7 @@ def run(cfg, run_dir):
     top_rr = candidates[candidates["rerank_rank"] == 1].drop(columns=["rerank_rank"])
     stage1_best = long[long["rank"] == 1].drop(columns=["rank"])
 
-    swap_cols = ["inhouse_note_id", "inhouse", "inhouse_tags", "term_overlap", "score"]
+    swap_cols = ["inhouse_note_id", "inhouse", "inhouse_tags", "emb_sim", "kw_sim", "term_overlap", "score"]
     best = stage1_best.merge(
         top_rr[["anking_note_id", *swap_cols, "rerank_score"]],
         on="anking_note_id",
