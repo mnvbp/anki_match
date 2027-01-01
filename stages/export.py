@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from stages import export_by_lecture
+
 INTERMEDIATE_FILES = [
     #"matches_long.csv",
 ]
@@ -58,7 +60,7 @@ def run(cfg: dict, run_dir: Path, keep_intermediates: bool = False):
         if not src.exists():
             raise FileNotFoundError(f"Missing {src}")
 
-    print(f"Exporting from {src.name}")
+    print(f"Exporting from {src.name} (direction={mc.get('direction', 'anking_to_inhouse')})")
     df = pd.read_csv(src)
 
     # Re-bucket from rerank thresholds only if Stage 3 judge is disabled
@@ -99,6 +101,9 @@ def run(cfg: dict, run_dir: Path, keep_intermediates: bool = False):
         mc["tag_prefix"],
         int(mc["tag_depth"]),
     )
+
+    if ec.get("by_lecture_enabled", True):
+        export_by_lecture.run(cfg, run_dir, src_path=src)
 
     if do_cleanup:
         removed = 0

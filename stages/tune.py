@@ -12,11 +12,6 @@ import numpy as np
 import pandas as pd
 import yaml
 
-try:
-    from stages import DEFAULT_CONFIG
-except ImportError:
-    DEFAULT_CONFIG = "configs/config.yaml"
-
 
 LABEL_MAP = {
     "1": "same",
@@ -96,14 +91,17 @@ def main():
     """CLI entry point for standalone threshold tuning."""
     parser = argparse.ArgumentParser(description="Grid search thresholds on a labeled CSV.")
     parser.add_argument("csv", nargs="?", help="Path to labeled CSV (overrides config.yaml)")
-    parser.add_argument("--config", default=DEFAULT_CONFIG, help="Path to config.yaml")
+    parser.add_argument("--config", default=None, help="Optional path to YAML config")
     parser.add_argument("--run-dir", default=".", help="Run directory if using config.yaml")
     parser.add_argument("--score-col", default=None, help="Score column (default: auto)")
     parser.add_argument("--min-precision", type=float, default=None, help="Target minimum precision")
     args = parser.parse_args()
 
-    if Path(args.config).exists():
-        with open(args.config, "r", encoding="utf-8") as f:
+    if args.config is not None:
+        cfg_path = Path(args.config)
+        if not cfg_path.exists():
+            raise FileNotFoundError(f"Config file not found: {cfg_path}")
+        with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = yaml.safe_load(f) or {}
     else:
         cfg = {}

@@ -1,4 +1,4 @@
-run_name: pulmonologyyield1
+run_name: biochem_yield2
 data_dir: data
 cache_dir: data/cache
 
@@ -14,9 +14,10 @@ embed:
   anking_fields: ["Text"]
 
 match:
+  direction: "anking_to_inhouse"
   anking_tags_all:
-    - "#AK_Step1_v12::#Low/HighYield::1-HighYield"
-    - "#AK_Step1_v12::^Systems::Respiratory"
+    - "#AK_Step1_v12::#Low/HighYield::2-RelativelyHighYield"
+    - "#AK_Step1_v12::^Systems::Biochem"
   inhouse_tags_any: []
   max_yield: null
   include_no_yield: false
@@ -44,7 +45,12 @@ rerank:
       Given an in-house medical school flashcard, determine whether the candidate AnKing flashcard tests the EXACT same specific fact,
       mechanism, or answer. Answer No if they merely share the same disease, organ, pathway, or drug but test different details
       (such as treatment vs. mechanism, or inheritance vs. symptoms).
-  default_prompt_name: anki
+    anki2: >-
+      Given a target AnKing Step 1 flashcard, determine whether the candidate in-house medical school flashcard teaches the same core fact,
+      mechanism, or anatomical/embryological concept—or provides direct scaffolding on the exact same specific disease, drug, structure,
+      or pathway (including paired/opposite states). Treat medical synonyms, eponyms, abbreviations, paraphrasing, and terse/list-style wording as equivalent.
+      Answer No if they cover different diseases, drugs, structures, or receptors that only share keywords or organ system.
+  default_prompt_name: anki2
   batch_size: 8
   max_length: 512
   min_stage1_score: 0.30
@@ -54,7 +60,7 @@ rerank:
   label_sample_size: 200
 
 tune:
-  labeled_csv: "data/eval/yield1_labeled.csv"
+  labeled_csv: "data/runs/yield1/review_pairs_reranked_labeled.csv"
   score_col: null
   positive_labels: ["same", "partial"]
   min_precision: 0.90
@@ -64,7 +70,7 @@ judge:
   backend: "ollama"
   model: "medgemma2:26b"
   ollama_url: "http://localhost:11434/api/chat"
-  prompt_version: "v3_studyready_3way_top5"  # bumped to auto-invalidate v2 cache
+  prompt_version: "v3_studyready_3way_top5"
   timeout: 120
   num_predict: 512
   think: false
@@ -72,12 +78,12 @@ judge:
   min_judge_score: 0.70
   auto_accept_score: 0.990
   auto_accept_min_overlap: 0.18
-  low_score_guard_below: 0.80            # rescues below this require term_overlap >= low_score_min_overlap
+  low_score_guard_below: 0.80
   low_score_min_overlap: 0.10
 
-  max_candidates: 5                      # pass up to top 5 candidates per note
-  cand_min_score: 0.70                   # only include candidates with rerank_score > 0.70
+  max_candidates: 5
+  cand_min_score: 0.70
 
 export:
   batch_size: 400
-  cleanup_intermediates: false           # keep reranked_long.csv so you can re-tune without a ~2 hr rerank
+  cleanup_intermediates: false

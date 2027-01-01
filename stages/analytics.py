@@ -27,6 +27,132 @@ def format_yield_label(y: float | None) -> str:
     return f"Yield {int(y)}" if y is not None and pd.notna(y) else "No Yield"
 
 
+def normalize_subject_category(subject: str) -> str:
+    """Strip leading numeric prefix (e.g. '03_Physiology' -> 'Physiology') for cross-system grouping."""
+    cleaned = re.sub(r"^\d+_", "", (subject or "General").strip())
+    return cleaned.replace("_", " ") or "General"
+
+
+def load_deck_yield_counts(anking_notes_path: Path | None) -> dict[int | None, int]:
+    """Count total notes per yield rating in the cached anking_notes.csv."""
+    if anking_notes_path is None or not Path(anking_notes_path).exists():
+        return {}
+    notes = pd.read_csv(anking_notes_path, usecols=["tags"])
+    counts: Counter = Counter()
+    for tag_str in notes["tags"].astype(str):
+        m = YIELD_TAG_PATTERN.search(tag_str)
+        counts[int(m.group(1)) if m else None] += 1
+    return dict(counts)
+
+
+def compute_yield_totals(
+    df: pd.DataFrame,
+    anking_notes_path: Path | None = None,
+) -> pd.DataFrame:
+    """Build a Yield 1–5 (plus any other present yields) summary table with a Total row."""
+    tag_col = next((c for c in ["anking_tags", "tags", "anking_tag"] if c in df.columns), None)
+    if not tag_col:
+        raise ValueError(f"Could not find tags column. Available columns: {list(df.columns)}")
+
+    deck_counts = load_deck_yield_counts(anking_notes_path)
+
+    work = df.copy()
+    work["yield_num"] = work.apply(lambda r: extract_yield_num(r, tag_col), axis=1)
+
+    grouped = (
+        work.pivot_table(
+            index="yield_num",
+            columns="bucket",
+            values="anking_note_id",
+            aggfunc="count",
+            fill_value=0,
+            dropna=False,
+        )
+        if not work.empty
+        else pd.DataFrame()
+    )
+    for col in ("covered", "partial", "none"):
+        if col not in grouped.columns:
+            grouped[col] = 0
+
+    def _get_counts(y: int | None) -> tuple[int, int, int]:
+        if grouped.empty:
+            return 0, 0, 0
+        if y is None:
+            mask = grouped.index.isna()
+        else:
+            mask = grouped.index == y
+        if not mask.any():
+            return 0, 0, 0
+        sub = grouped.loc[mask]
+        return (
+            int(sub["covered"].sum()),
+            int(sub["partial"].sum()),
+            int(sub["none"].sum()),
+        )
+
+    # Always include Yield 1..5 in order, then any other yield present in run or deck
+    ordered_yields: list[int | None] = [1, 2, 3, 4, 5]
+    present_extra = sorted(
+        {
+            int(y)
+            for y in set(grouped.index.dropna().tolist() if not grouped.empty else [])
+            | {k for k in deck_counts if k is not None}
+            if int(y) not in ordered_yields
+        }
+    )
+    ordered_yields.extend(present_extra)
+    if (
+        (not grouped.empty and grouped.index.isna().any())
+        or deck_counts.get(None, 0) > 0
+    ):
+        ordered_yields.append(None)
+
+    rows = []
+    for y in ordered_yields:
+        cov, part, none_cnt = _get_counts(y)
+        run_total = cov + part + none_cnt
+        deck_total = int(deck_counts.get(y, 0)) if deck_counts else None
+        pct_cov = round(cov / run_total * 100, 1) if run_total else 0.0
+        pct_cp = round((cov + part) / run_total * 100, 1) if run_total else 0.0
+        pct_deck = (
+            round(cov / deck_total * 100, 1)
+            if (deck_total is not None and deck_total > 0)
+            else 0.0
+        )
+        rows.append({
+            "yield": format_yield_label(y),
+            "covered": cov,
+            "partial": part,
+            "none": none_cnt,
+            "run_total": run_total,
+            "deck_total": deck_total,
+            "pct_covered": pct_cov,
+            "pct_cov_plus_part": pct_cp,
+            "pct_of_deck": pct_deck if deck_total is not None else None,
+        })
+
+    # Append grand total row
+    tot_cov = sum(r["covered"] for r in rows)
+    tot_part = sum(r["partial"] for r in rows)
+    tot_none = sum(r["none"] for r in rows)
+    tot_run = tot_cov + tot_part + tot_none
+    tot_deck = sum(r["deck_total"] for r in rows) if deck_counts else None
+    rows.append({
+        "yield": "Total",
+        "covered": tot_cov,
+        "partial": tot_part,
+        "none": tot_none,
+        "run_total": tot_run,
+        "deck_total": tot_deck,
+        "pct_covered": round(tot_cov / tot_run * 100, 1) if tot_run else 0.0,
+        "pct_cov_plus_part": round((tot_cov + tot_part) / tot_run * 100, 1) if tot_run else 0.0,
+        "pct_of_deck": round(tot_cov / tot_deck * 100, 1) if (tot_deck and tot_deck > 0) else (0.0 if tot_deck is not None else None),
+    })
+
+    return pd.DataFrame(rows)
+
+
 def summarize_coverage(df: pd.DataFrame, group_cols: list[str], total_col: str = "total_hy") -> pd.DataFrame:
     """Pivot bucket counts by group_cols and compute totals and coverage percentages."""
     if df.empty:
@@ -83,6 +209,7 @@ def compute_coverage_stats(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
                     "bucket": r["bucket"],
                     "block": block,
                     "subject": subject,
+                    "category": normalize_subject_category(subject),
                     "yield_label": r["yield_label"],
                     "_yield_sort": r["_yield_sort"],
                 })
@@ -90,12 +217,14 @@ def compute_coverage_stats(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     if not rows:
         empty_block = summarize_coverage(pd.DataFrame(), ["block"])
         empty_subj = summarize_coverage(pd.DataFrame(), ["block", "subject"])
+        empty_cat = summarize_coverage(pd.DataFrame(), ["category"], total_col="total")
         empty_by = summarize_coverage(pd.DataFrame(), ["block", "yield"])
         empty_sy = summarize_coverage(pd.DataFrame(), ["block", "subject", "yield"])
         return {
             "yield": yield_summary,
             "block": empty_block,
             "subject": empty_subj,
+            "category": empty_cat,
             "block_yield": empty_by,
             "subject_yield": empty_sy,
         }
@@ -103,10 +232,14 @@ def compute_coverage_stats(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
     # Deduplicate (note, block) so multi-subject notes only count once per system
     tag_df = pd.DataFrame(rows)
     block_unique = tag_df.drop_duplicates(subset=["anking_note_id", "block"])
+    cat_unique = tag_df.drop_duplicates(subset=["anking_note_id", "category"])
 
     block_summary = summarize_coverage(block_unique, ["block"]).sort_values("pct_covered", ascending=False)
     subj_summary = summarize_coverage(tag_df, ["block", "subject"]).sort_values(
         ["block", "covered"], ascending=[True, False]
+    )
+    cat_summary = summarize_coverage(cat_unique, ["category"], total_col="total").sort_values(
+        "total", ascending=False
     )
 
     block_yield_summary = (
@@ -127,6 +260,7 @@ def compute_coverage_stats(df: pd.DataFrame) -> dict[str, pd.DataFrame]:
         "yield": yield_summary,
         "block": block_summary,
         "subject": subj_summary,
+        "category": cat_summary,
         "block_yield": block_yield_summary,
         "subject_yield": subj_yield_summary,
     }

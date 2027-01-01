@@ -52,7 +52,7 @@ rerank:
   label_sample_size: 200
 
 tune:
-  labeled_csv: "data/eval/yield1_labeled.csv"
+  labeled_csv: "data/runs/yield1/review_pairs_reranked_labeled.csv"
   score_col: null
   positive_labels: ["same", "partial"]
   min_precision: 0.90

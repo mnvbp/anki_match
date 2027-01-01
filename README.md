@@ -16,12 +16,11 @@ Maps in-house medical school Anki cards to High-Yield AnKing Step 1 notes so you
 │   ├── config.yaml             # Single source of truth for paths, models, and thresholds
 │   └── smoke.yaml              # Fast subset config for testing
 ├── run.py                      # Pipeline CLI entrypoint
-├── stages/                     # Core pipeline stages (embed, match, rerank, tune, judge, export)
+├── stages/                     # Core pipeline stages (embed, match, rerank, tune, judge, export, export_by_lecture)
 ├── scripts/
 │   ├── push_inhouse_to_anking.py   # Injects matched in-house HTML + reasoning into AnKing Lecture Notes
 │   ├── export_study_feedback.py    # Pulls suspend/keep/flag outcomes from Anki back to CSV/JSONL
-│   ├── analyze_blocks.py           # Block & subject coverage breakdown (#FirstAid tags)
-│   └── export_by_lecture.py        # Per-lecture match breakdown
+│   └── analyze_blocks.py           # Block & subject coverage breakdown (#FirstAid tags)
 └── data/                       # Gitignored
     ├── cache/                  # Shared embeddings & parsed note CSVs (anking_*, inhouse_*)
     ├── decks/                  # Source .apkg files

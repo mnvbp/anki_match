@@ -13,7 +13,7 @@ from pathlib import Path
 
 import yaml
 
-from stages import DEFAULT_CONFIG, embed, export, judge, match, rerank, tune
+from stages import embed, export, export_by_lecture, judge, match, rerank, tune
 
 
 def load_config(path):
@@ -25,10 +25,10 @@ def load_config(path):
 def main():
     """Parse CLI arguments and execute the requested pipeline stage(s)."""
     ap = argparse.ArgumentParser(description="AnKing vs in-house Anki matcher")
-    ap.add_argument("--config", default=DEFAULT_CONFIG, help="Path to YAML config")
+    ap.add_argument("--config", required=True, help="Path to YAML config (e.g. configs/cardio_yield1.yaml)")
     ap.add_argument(
         "--step",
-        choices=["all", "embed", "match", "rerank", "judge", "export", "tune"],
+        choices=["all", "embed", "match", "rerank", "judge", "export", "export_by_lecture", "tune"],
         default="all",
         help="Stage to run (default: all = embed -> match -> rerank -> judge -> export)",
     )
@@ -59,6 +59,8 @@ def main():
             judge.run(cfg, run_dir, force=args.force)
         elif step == "export":
             export.run(cfg, run_dir, keep_intermediates=args.keep_intermediates)
+        elif step == "export_by_lecture":
+            export_by_lecture.run(cfg, run_dir)
         elif step == "tune":
             tune.run(cfg, run_dir)
         print()

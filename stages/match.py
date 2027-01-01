@@ -81,6 +81,13 @@ def keyword_scores(anking_text, inhouse_text, idx):
 def run(cfg, cache_dir, run_dir):
     """Filter decks, retrieve Top-K matches, blend optional TF-IDF scores, and write matches_long.csv."""
     mc = cfg["match"]
+    direction = mc.get("direction", "anking_to_inhouse")
+    if direction not in ("anking_to_inhouse", "inhouse_to_anking"):
+        raise ValueError(
+            f"Unknown match.direction: {direction!r} "
+            "(expected 'anking_to_inhouse' or 'inhouse_to_anking')"
+        )
+    is_flipped = direction == "inhouse_to_anking"
 
     a = pd.read_csv(cache_dir / "anking_notes.csv")
     h = pd.read_csv(cache_dir / "inhouse_notes.csv")
@@ -102,15 +109,22 @@ def run(cfg, cache_dir, run_dir):
 
     a_sub, ae_sub = a[a_mask].reset_index(drop=True), ae[a_mask]
     h_sub, he_sub = h[h_mask].reset_index(drop=True), he[h_mask]
-    print(f"AnKing kept: {len(a_sub)}/{len(a)} | in-house kept: {len(h_sub)}/{len(h)}")
+    print(f"Direction: {direction} | AnKing kept: {len(a_sub)}/{len(a)} | in-house kept: {len(h_sub)}/{len(h)}")
     if len(a_sub) == 0 or len(h_sub) == 0:
         raise SystemExit("Nothing left after filtering; check your tag/yield settings.")
 
     # ---- top-K search + optional TF-IDF blend -------------------------------
-    idx, emb_sim = top_k_matches(ae_sub, he_sub, mc["top_k"])
+    if is_flipped:
+        idx, emb_sim = top_k_matches(he_sub, ae_sub, mc["top_k"])
+    else:
+        idx, emb_sim = top_k_matches(ae_sub, he_sub, mc["top_k"])
+
     kw_w = mc["keyword_weight"]
     if kw_w > 0:
-        kw_sim = keyword_scores(a_sub["text"].fillna(""), h_sub["text"].fillna(""), idx)
+        if is_flipped:
+            kw_sim = keyword_scores(h_sub["text"].fillna(""), a_sub["text"].fillna(""), idx)
+        else:
+            kw_sim = keyword_scores(a_sub["text"].fillna(""), h_sub["text"].fillna(""), idx)
         combined = (1 - kw_w) * emb_sim + kw_w * kw_sim
     else:
         kw_sim = np.zeros_like(emb_sim)
@@ -123,22 +137,42 @@ def run(cfg, cache_dir, run_dir):
     combined = np.take_along_axis(combined, order, axis=1)
 
     k = idx.shape[1]
-    long = pd.DataFrame({
-        "anking_note_id": np.repeat(a_sub["note_id"].values, k),
-        "anking_guid": np.repeat(a_sub["guid"].values, k) if "guid" in a_sub else "",
-        "yield": np.repeat(a_sub["yield"].values, k),
-        "anking": np.repeat(a_sub["text"].values, k),
-        "anking_tags": np.repeat(a_sub["tags"].values, k),
-        "inhouse_note_id": h_sub["note_id"].values[idx.ravel()],
-        "inhouse": h_sub["text"].values[idx.ravel()],
-        "inhouse_tags": h_sub["tags"].values[idx.ravel()],
-        "rank": np.tile(np.arange(1, k + 1), len(a_sub)),
-        "emb_sim": emb_sim.ravel(),
-        "kw_sim": kw_sim.ravel(),
-        "score": combined.ravel(),
-    })
-    long["term_overlap"] = [
-        term_overlap(x, y) for x, y in zip(long["anking"], long["inhouse"])
-    ]
+    if is_flipped:
+        cand_i = idx.ravel()
+        long = pd.DataFrame({
+            "anking_note_id": a_sub["note_id"].values[cand_i],
+            "anking_guid": a_sub["guid"].values[cand_i] if "guid" in a_sub else "",
+            "yield": a_sub["yield"].values[cand_i],
+            "anking": a_sub["text"].values[cand_i],
+            "anking_tags": a_sub["tags"].values[cand_i],
+            "inhouse_note_id": np.repeat(h_sub["note_id"].values, k),
+            "inhouse": np.repeat(h_sub["text"].values, k),
+            "inhouse_tags": np.repeat(h_sub["tags"].values, k),
+            "rank": np.tile(np.arange(1, k + 1), len(h_sub)),
+            "emb_sim": emb_sim.ravel(),
+            "kw_sim": kw_sim.ravel(),
+            "score": combined.ravel(),
+        })
+        long["term_overlap"] = [
+            term_overlap(y, x) for x, y in zip(long["anking"], long["inhouse"])
+        ]
+    else:
+        long = pd.DataFrame({
+            "anking_note_id": np.repeat(a_sub["note_id"].values, k),
+            "anking_guid": np.repeat(a_sub["guid"].values, k) if "guid" in a_sub else "",
+            "yield": np.repeat(a_sub["yield"].values, k),
+            "anking": np.repeat(a_sub["text"].values, k),
+            "anking_tags": np.repeat(a_sub["tags"].values, k),
+            "inhouse_note_id": h_sub["note_id"].values[idx.ravel()],
+            "inhouse": h_sub["text"].values[idx.ravel()],
+            "inhouse_tags": h_sub["tags"].values[idx.ravel()],
+            "rank": np.tile(np.arange(1, k + 1), len(a_sub)),
+            "emb_sim": emb_sim.ravel(),
+            "kw_sim": kw_sim.ravel(),
+            "score": combined.ravel(),
+        })
+        long["term_overlap"] = [
+            term_overlap(x, y) for x, y in zip(long["anking"], long["inhouse"])
+        ]
     long.to_csv(run_dir / "matches_long.csv", index=False)
     print(f"Wrote matches_long.csv ({len(long)} pairs)")

@@ -14,6 +14,10 @@ def sigmoid(x):
 def run(cfg, run_dir):
     """Rerank Stage 1 candidates with a cross-encoder, bucket notes, and export a review sample."""
     rc = cfg["rerank"]
+    direction = cfg.get("match", {}).get("direction", "anking_to_inhouse")
+    is_flipped = direction == "inhouse_to_anking"
+    q_col = "inhouse_note_id" if is_flipped else "anking_note_id"
+    c_col = "anking_note_id" if is_flipped else "inhouse_note_id"
 
     if not rc["enabled"]:
         print("Reranking disabled in config. Skipping.")
@@ -21,7 +25,7 @@ def run(cfg, run_dir):
 
     long = pd.read_csv(run_dir / "matches_long.csv")
     candidates = long[long["score"] >= rc["min_stage1_score"]].copy()
-    print(f"Reranking {len(candidates)}/{len(long)} pairs (score >= {rc['min_stage1_score']})...")
+    print(f"Direction: {direction} | Reranking {len(candidates)}/{len(long)} pairs (score >= {rc['min_stage1_score']})...")
     if candidates.empty:
         raise RuntimeError(f"No pairs met min_stage1_score={rc['min_stage1_score']}.")
 
@@ -35,7 +39,10 @@ def run(cfg, run_dir):
         default_prompt_name=rc.get("default_prompt_name"),
     )
 
-    pairs = list(zip(candidates["anking"].fillna(""), candidates["inhouse"].fillna("")))
+    if is_flipped:
+        pairs = list(zip(candidates["inhouse"].fillna(""), candidates["anking"].fillna("")))
+    else:
+        pairs = list(zip(candidates["anking"].fillna(""), candidates["inhouse"].fillna("")))
     logits = model.predict(
         pairs,
         batch_size=rc["batch_size"],
@@ -51,9 +58,9 @@ def run(cfg, run_dir):
         torch.mps.empty_cache()
 
     candidates = candidates.sort_values(
-        ["anking_note_id", "rerank_score"], ascending=[True, False]
+        [q_col, "rerank_score"], ascending=[True, False]
     ).reset_index(drop=True)
-    candidates["rerank_rank"] = candidates.groupby("anking_note_id").cumcount() + 1
+    candidates["rerank_rank"] = candidates.groupby(q_col).cumcount() + 1
     candidates.to_csv(run_dir / "reranked_long.csv", index=False)
     print(f"Wrote reranked_long.csv ({len(candidates)} pairs)")
 
@@ -61,17 +68,28 @@ def run(cfg, run_dir):
     top_rr = candidates[candidates["rerank_rank"] == 1].drop(columns=["rerank_rank"])
     stage1_best = long[long["rank"] == 1].drop(columns=["rank"])
 
-    swap_cols = ["inhouse_note_id", "inhouse", "inhouse_tags", "emb_sim", "kw_sim", "term_overlap", "score"]
+    if is_flipped:
+        swap_cols = [
+            "anking_note_id", "anking_guid", "yield", "anking", "anking_tags",
+            "emb_sim", "kw_sim", "term_overlap", "score",
+        ]
+    else:
+        swap_cols = [
+            "inhouse_note_id", "inhouse", "inhouse_tags",
+            "emb_sim", "kw_sim", "term_overlap", "score",
+        ]
+    swap_cols = [col for col in swap_cols if col in top_rr.columns and col in stage1_best.columns]
+
     best = stage1_best.merge(
-        top_rr[["anking_note_id", *swap_cols, "rerank_score"]],
-        on="anking_note_id",
+        top_rr[[q_col, *swap_cols, "rerank_score"]],
+        on=q_col,
         how="left",
         suffixes=("_s1", ""),
     )
     for col in swap_cols:
         best[col] = best[col].fillna(best[f"{col}_s1"])
         best = best.drop(columns=[f"{col}_s1"])
-    best["inhouse_note_id"] = best["inhouse_note_id"].astype(int)
+    best[c_col] = best[c_col].astype(int)
     best["rerank_score"] = best["rerank_score"].fillna(0.0)
 
     best["bucket"] = np.where(
